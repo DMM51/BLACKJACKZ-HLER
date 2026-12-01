@@ -44,6 +44,9 @@ Die Handykamera schaut auf den Tisch und erkennt die Karten (offline, direkt auf
 | Pause | Kamera zählt nicht mit |
 | Optionen | Decks (1–8), Sprachansage, Vorschlag ansagen, deutsche Indizes (B/D), Dealer-Zone |
 
+### Mehrere Spieler (Halbkreis)
+Unter Optionen „Spielerplätze“ auf 2–7 stellen. Die Spielerzone wird dann wie ein Blackjack-Tisch als Halbkreis in Plätze aufgeteilt (Platz 1 = links). Bei „Mein Platz“ deinen Platz wählen: Nur dieser Vorschlag wird angesagt, die anderen stehen auf dem Bildschirm.
+
 Ist der Tisch etwa 2,5 Sekunden leer, beginnt automatisch eine neue Runde.
 
 ## Strategie-Regeln

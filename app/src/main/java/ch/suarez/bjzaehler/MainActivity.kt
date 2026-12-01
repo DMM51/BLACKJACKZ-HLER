@@ -41,6 +41,7 @@ import ch.suarez.bjzaehler.core.Fmt
 import ch.suarez.bjzaehler.core.HandGrouper
 import ch.suarez.bjzaehler.core.Rank
 import ch.suarez.bjzaehler.core.RankParser
+import ch.suarez.bjzaehler.core.SeatMapper
 import ch.suarez.bjzaehler.core.Strategy
 import ch.suarez.bjzaehler.core.TrackEvent
 import com.google.android.material.button.MaterialButton
@@ -82,6 +83,8 @@ class MainActivity : AppCompatActivity() {
     private var speakAdvice = true
     private var germanFaces = false
     private var showDebug = true // gelesenen Text grau anzeigen (zum Testen)
+    private var seats = 1 // Anzahl Spielerplätze im Halbkreis
+    private var mySeat = 0 // 0 = alle ansagen, sonst eigener Platz (1-basiert)
     private var dealerZone = 0.40f // oberer Bildanteil = Dealer
 
     @Volatile
@@ -298,7 +301,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val round = evaluateRound(imgH, now)
+        val round = evaluateRound(imgW, imgH, now)
         renderAdvice(round)
         drawOverlay(imgW, imgH, round, raw.orEmpty())
         val textCount = text.textBlocks.sumOf { b -> b.lines.sumOf { it.elements.size } }
@@ -308,10 +311,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     // =====================================================================
-    // Runde auswerten: Dealer-Karte + Spieler-Hände -> Vorschläge
+    // Runde auswerten: Dealer-Karte + Spieler-Hände (nach Platz) -> Vorschläge
     // =====================================================================
 
-    private class HandView(val cards: List<CardOnTable>, val advice: Advice?)
+    /** @param seat 0-basierter Platz, @param name z. B. "Platz 2" oder "Platz 2b" */
+    private class HandView(val cards: List<CardOnTable>, val advice: Advice?, val seat: Int, val name: String)
 
     private class RoundView(
         val upcard: Rank?,
@@ -320,7 +324,7 @@ class MainActivity : AppCompatActivity() {
         val hands: List<HandView>,
     )
 
-    private fun evaluateRound(imgH: Int, now: Long): RoundView {
+    private fun evaluateRound(imgW: Int, imgH: Int, now: Long): RoundView {
         val zoneY = dealerZone * imgH
         val live = tracker.allTracks.filter { it.confirmed && now - it.lastSeen < LIVE_MS }
         val dealer = live.filter { it.box.cy < zoneY }.sortedBy { it.confirmedAt }
@@ -331,13 +335,31 @@ class MainActivity : AppCompatActivity() {
             .filter { it.box.cy >= zoneY }
             .mapNotNull { t -> t.countedRank?.let { CardOnTable(it, t.box.cx, t.box.cy, t.box.h) } }
         val tc = counter.trueCount
-        val hands = HandGrouper.group(playerCards).map { hand ->
+
+        // Hände bilden und jedem Platz im Halbkreis zuordnen
+        val grouped = HandGrouper.group(playerCards).map { hand ->
+            val mx = hand.map { it.cx }.average().toFloat()
+            val my = hand.map { it.cy }.average().toFloat()
+            SeatMapper.seatOf(mx, my, imgW, zoneY, seats) to hand
+        }.sortedWith(compareBy({ it.first }, { p -> p.second.minOf { it.cx } }))
+
+        val perSeat = grouped.groupingBy { it.first }.eachCount()
+        val seenInSeat = HashMap<Int, Int>()
+        val hands = grouped.mapIndexed { i, (seat, hand) ->
             val adv = if (upRank != null && hand.size >= 2 && dealer.size < 2) {
                 Strategy.advise(hand.map { it.rank }, upRank, tc)
             } else {
                 null
             }
-            HandView(hand, adv)
+            val name = if (seats > 1) {
+                val n = (seenInSeat[seat] ?: 0) + 1
+                seenInSeat[seat] = n
+                val suffix = if ((perSeat[seat] ?: 1) > 1) ('a' + (n - 1)).toString() else ""
+                "Platz ${seat + 1}$suffix"
+            } else {
+                if (grouped.size > 1) "Hand ${i + 1}" else ""
+            }
+            HandView(hand, adv, seat, name)
         }
         return RoundView(upRank, up?.box, dealer.size, hands)
     }
@@ -355,13 +377,16 @@ class MainActivity : AppCompatActivity() {
                         lines += if (ins) "Versicherung: JA (TC ≥ +3)" else "Versicherung: nein"
                         if (ins) spoken += "Versicherung nehmen"
                     }
-                    val multi = round.hands.size > 1
-                    round.hands.forEachIndexed { i, hv ->
-                        val a = hv.advice ?: return@forEachIndexed
-                        val prefix = if (multi) "Hand ${i + 1}: " else "➜ "
+                    // Angesagt wird nur "mein Platz" (oder alle, wenn keiner gewählt)
+                    val mine = round.hands.filter { mySeat == 0 || seats <= 1 || it.seat == mySeat - 1 }
+                    for (hv in round.hands) {
+                        val a = hv.advice ?: continue
+                        val prefix = if (hv.name.isEmpty()) "➜ " else "${hv.name}: "
                         val dev = a.note?.let { " · $it" } ?: ""
                         lines += "$prefix${a.move.de.uppercase()}  (${a.hand})$dev"
-                        spoken += if (multi) "Hand ${i + 1} ${a.move.de}" else a.move.de
+                        if (hv in mine) {
+                            spoken += if (mine.size > 1 && hv.name.isNotEmpty()) "${hv.name} ${a.move.de}" else a.move.de
+                        }
                     }
                 }
             }
@@ -382,12 +407,13 @@ class MainActivity : AppCompatActivity() {
             val top = hv.cards.minOf { it.cy - it.h }
             val total = Strategy.value(hv.cards.map { it.rank })
             val txt = buildString {
+                if (seats > 1) append("P").append(hv.name.removePrefix("Platz ")).append(" · ")
                 append(if (total.soft) "Soft ${total.total}" else "${total.total}")
                 hv.advice?.let { append(" → ").append(it.move.de) }
             }
             labels += OverlayView.Label(left, top, txt, hv.advice != null)
         }
-        overlay.show(imgW, imgH, dealerZone, marks, labels, raw)
+        overlay.show(imgW, imgH, dealerZone, marks, labels, raw, seats, mySeat)
     }
 
     // =====================================================================
@@ -478,6 +504,23 @@ class MainActivity : AppCompatActivity() {
             wrapSelectorWheel = false
         }
         box.addView(picker)
+        box.addView(TextView(this).apply { text = "Spielerplätze am Tisch (Halbkreis)" })
+        val seatPicker = NumberPicker(this).apply {
+            minValue = 1
+            maxValue = SeatMapper.MAX_SEATS
+            value = seats
+            wrapSelectorWheel = false
+        }
+        box.addView(seatPicker)
+        box.addView(TextView(this).apply { text = "Mein Platz (nur dieser wird angesagt)" })
+        val myPicker = NumberPicker(this).apply {
+            minValue = 0
+            maxValue = SeatMapper.MAX_SEATS
+            displayedValues = arrayOf("alle") + (1..SeatMapper.MAX_SEATS).map { it.toString() }
+            value = mySeat
+            wrapSelectorWheel = false
+        }
+        box.addView(myPicker)
         val cbSpeech = CheckBox(this).apply {
             text = "Sprachansage (Count und True Count)"
             isChecked = speechOn
@@ -526,6 +569,8 @@ class MainActivity : AppCompatActivity() {
                 speakAdvice = cbAdvice.isChecked
                 germanFaces = cbGerman.isChecked
                 showDebug = cbDebug.isChecked
+                seats = seatPicker.value
+                mySeat = if (myPicker.value > seats) 0 else myPicker.value
                 dealerZone = (zoneBar.progress + 20) / 100f
                 announcer.enabled = speechOn
                 saveState()
@@ -546,6 +591,8 @@ class MainActivity : AppCompatActivity() {
             .putBoolean(KEY_ADVICE, speakAdvice)
             .putBoolean(KEY_GERMAN, germanFaces)
             .putBoolean(KEY_DEBUG, showDebug)
+            .putInt(KEY_SEATS, seats)
+            .putInt(KEY_MY_SEAT, mySeat)
             .putFloat(KEY_ZONE, dealerZone)
             .apply()
     }
@@ -556,6 +603,8 @@ class MainActivity : AppCompatActivity() {
         speakAdvice = prefs.getBoolean(KEY_ADVICE, true)
         germanFaces = prefs.getBoolean(KEY_GERMAN, false)
         showDebug = prefs.getBoolean(KEY_DEBUG, true)
+        seats = prefs.getInt(KEY_SEATS, 1).coerceIn(1, SeatMapper.MAX_SEATS)
+        mySeat = prefs.getInt(KEY_MY_SEAT, 0).coerceIn(0, seats)
         dealerZone = prefs.getFloat(KEY_ZONE, 0.40f)
     }
 
@@ -570,6 +619,8 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_ADVICE = "advice"
         private const val KEY_GERMAN = "german"
         private const val KEY_DEBUG = "debug"
+        private const val KEY_SEATS = "seats"
+        private const val KEY_MY_SEAT = "my_seat"
         private const val KEY_ZONE = "zone"
     }
 }

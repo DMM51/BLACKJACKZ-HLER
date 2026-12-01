@@ -9,6 +9,9 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import ch.suarez.bjzaehler.core.Box
+import ch.suarez.bjzaehler.core.SeatMapper
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.max
 
 /**
@@ -57,12 +60,27 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         isFakeBoldText = true
     }
 
+    private val r0 = RectF()
     private var imgW = 0
     private var imgH = 0
     private var dealerZone = 0.4f
     private var marks: List<Mark> = emptyList()
     private var labels: List<Label> = emptyList()
     private var raw: List<Mark> = emptyList()
+    private var seats = 1
+    private var mySeat = 0
+    private val seatLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 14f * density
+        color = Color.argb(200, 230, 180, 80)
+        isFakeBoldText = true
+        textAlign = Paint.Align.CENTER
+    }
+    private val seatLabelMine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 16f * density
+        color = Color.rgb(76, 208, 125)
+        isFakeBoldText = true
+        textAlign = Paint.Align.CENTER
+    }
 
     private val rawBox = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -81,7 +99,11 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         marks: List<Mark>,
         labels: List<Label>,
         raw: List<Mark> = emptyList(),
+        seats: Int = 1,
+        mySeat: Int = 0,
     ) {
+        this.seats = seats
+        this.mySeat = mySeat
         this.imgW = imgW
         this.imgH = imgH
         this.dealerZone = dealerZone
@@ -112,6 +134,31 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         canvas.drawLine(0f, zy, width.toFloat(), zy, zonePaint)
         canvas.drawText("DEALER ▲", 10f * density, zy - 6f * density, zoneText)
         canvas.drawText("SPIELER ▼", 10f * density, zy + 16f * density, zoneText)
+
+        // Halbkreis mit Plätzen (wie am Blackjack-Tisch)
+        if (seats > 1) {
+            val cx = imgW / 2f
+            val cyImg = dealerZone * imgH
+            val near = imgW * 0.12f
+            val far = imgW * 1.2f
+            val arcR = imgW * 0.12f
+            r0.set(mx(cx - arcR), my(cyImg - arcR), mx(cx + arcR), my(cyImg + arcR))
+            canvas.drawArc(r0, 0f, 180f, false, zonePaint)
+            for (a in SeatMapper.dividerAngles(seats)) {
+                val rad = Math.toRadians(a.toDouble())
+                val c = cos(rad).toFloat()
+                val sn = sin(rad).toFloat()
+                canvas.drawLine(mx(cx + c * near), my(cyImg + sn * near), mx(cx + c * far), my(cyImg + sn * far), zonePaint)
+            }
+            val labelR = imgW * 0.42f
+            for (seat in 0 until seats) {
+                val rad = Math.toRadians(SeatMapper.centerAngle(seat, seats).toDouble())
+                val lx = mx(cx + cos(rad).toFloat() * labelR)
+                val ly = my(cyImg + sin(rad).toFloat() * labelR)
+                val mine = mySeat == seat + 1
+                canvas.drawText(if (mine) "Platz ${seat + 1} (ich)" else "Platz ${seat + 1}", lx, ly, if (mine) seatLabelMine else seatLabel)
+            }
+        }
 
         val r = RectF()
 
