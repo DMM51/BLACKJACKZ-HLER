@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0E1A14</color>
+    <color name="panel">#18291F</color>
+    <color name="divider">#2C4236</color>
+    <color name="chip">#B3000000</color>
+    <color name="accent">#E6B450</color>
+    <color name="positive">#4CD07D</color>
+    <color name="negative">#FF6B6B</color>
+    <color name="text">#F2F2F2</color>
+    <color name="muted">#9FB3A8</color>
+    <color name="icon_bg">#0E5A34</color>
+</resources>

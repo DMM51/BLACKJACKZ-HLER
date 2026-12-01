@@ -1,0 +1,557 @@
+package ch.suarez.bjzaehler
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.util.Size
+import android.view.WindowManager
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.NumberPicker
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import ch.suarez.bjzaehler.core.Advice
+import ch.suarez.bjzaehler.core.Box
+import ch.suarez.bjzaehler.core.CardCounter
+import ch.suarez.bjzaehler.core.CardOnTable
+import ch.suarez.bjzaehler.core.CardTracker
+import ch.suarez.bjzaehler.core.Detection
+import ch.suarez.bjzaehler.core.DetectionFilter
+import ch.suarez.bjzaehler.core.Fmt
+import ch.suarez.bjzaehler.core.HandGrouper
+import ch.suarez.bjzaehler.core.Rank
+import ch.suarez.bjzaehler.core.RankParser
+import ch.suarez.bjzaehler.core.Strategy
+import ch.suarez.bjzaehler.core.TrackEvent
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.math.abs
+
+class MainActivity : AppCompatActivity() {
+
+    // ---- Views ----
+    private lateinit var previewView: PreviewView
+    private lateinit var overlay: OverlayView
+    private lateinit var statusText: TextView
+    private lateinit var runningText: TextView
+    private lateinit var trueText: TextView
+    private lateinit var infoText: TextView
+    private lateinit var adviceText: TextView
+    private lateinit var recentText: TextView
+    private lateinit var btnPause: MaterialButton
+    private lateinit var btnTorch: MaterialButton
+    private lateinit var zoomBar: SeekBar
+
+    // ---- Logik ----
+    private val counter = CardCounter(6)
+    private val tracker = CardTracker()
+    private lateinit var announcer: Announcer
+    private lateinit var recognizer: TextRecognizer
+    private lateinit var analysisExecutor: ExecutorService
+    private var camera: Camera? = null
+
+    // ---- Einstellungen ----
+    private var speechOn = true
+    private var speakAdvice = true
+    private var germanFaces = false
+    private var dealerZone = 0.40f // oberer Bildanteil = Dealer
+
+    @Volatile
+    private var paused = false
+    private var torchOn = false
+
+    // ---- Ansage ----
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastSpoken = ""
+    private var spokenAdvice: List<String> = emptyList()
+    private val announceRunnable = Runnable { announce(force = false) }
+
+    private val prefs by lazy { getSharedPreferences("bj_zaehler", Context.MODE_PRIVATE) }
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                startCamera()
+            } else {
+                statusText.text = "Kamera-Berechtigung fehlt – bitte in den Android-Einstellungen erlauben."
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        previewView = findViewById(R.id.previewView)
+        overlay = findViewById(R.id.overlay)
+        statusText = findViewById(R.id.statusText)
+        runningText = findViewById(R.id.runningText)
+        trueText = findViewById(R.id.trueText)
+        infoText = findViewById(R.id.infoText)
+        adviceText = findViewById(R.id.adviceText)
+        recentText = findViewById(R.id.recentText)
+        btnPause = findViewById(R.id.btnPause)
+        btnTorch = findViewById(R.id.btnTorch)
+        zoomBar = findViewById(R.id.zoomBar)
+
+        loadState()
+
+        announcer = Announcer(this)
+        announcer.enabled = speechOn
+        recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        analysisExecutor = Executors.newSingleThreadExecutor()
+
+        // Manuelle Eingabe (falls die Kamera eine Karte verpasst)
+        findViewById<MaterialButton>(R.id.btnPlus).setOnClickListener { manual("(+)", 1) }
+        findViewById<MaterialButton>(R.id.btnZero).setOnClickListener { manual("(0)", 0) }
+        findViewById<MaterialButton>(R.id.btnMinus).setOnClickListener { manual("(−)", -1) }
+        findViewById<MaterialButton>(R.id.btnUndo).setOnClickListener {
+            if (counter.undo() != null) onCountChanged()
+        }
+
+        findViewById<MaterialButton>(R.id.btnShoe).setOnClickListener { confirmNewShoe() }
+        findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener { showSettings() }
+        btnPause.setOnClickListener { togglePause() }
+        btnTorch.setOnClickListener {
+            torchOn = !torchOn
+            camera?.cameraControl?.enableTorch(torchOn)
+            btnTorch.text = if (torchOn) "Licht aus" else "Licht"
+        }
+        // Tippen auf den Zählstand = sofort ansagen
+        findViewById<LinearLayout>(R.id.countPanel).setOnClickListener { announce(force = true) }
+
+        zoomBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                camera?.cameraControl?.setLinearZoom(progress / 100f)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        refreshCount()
+        renderAdvice(null)
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startCamera()
+        } else {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveState()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
+        analysisExecutor.shutdown()
+        recognizer.close()
+        announcer.shutdown()
+    }
+
+    // =====================================================================
+    // Kamera + Texterkennung
+    // =====================================================================
+
+    private fun startCamera() {
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            val provider = future.get()
+            val ratio = AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
+
+            val preview = Preview.Builder()
+                .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
+                .build()
+            preview.setSurfaceProvider(previewView.surfaceProvider)
+
+            val analysis = ImageAnalysis.Builder()
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(ratio)
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(1280, 720),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                            ),
+                        )
+                        .build(),
+                )
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            analysis.setAnalyzer(analysisExecutor) { proxy -> analyze(proxy) }
+
+            try {
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                btnTorch.isEnabled = camera?.cameraInfo?.hasFlashUnit() == true
+                statusText.text = "Kamera aktiv"
+            } catch (e: Exception) {
+                Log.e(TAG, "Kamera konnte nicht starten", e)
+                statusText.text = "Kamera-Fehler: ${e.message}"
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    @SuppressLint("UnsafeOptInUsageError")
+    private fun analyze(proxy: ImageProxy) {
+        val media = proxy.image
+        if (media == null || paused) {
+            proxy.close()
+            return
+        }
+        val rot = proxy.imageInfo.rotationDegrees
+        val w = if (rot % 180 == 0) proxy.width else proxy.height
+        val h = if (rot % 180 == 0) proxy.height else proxy.width
+        val input = InputImage.fromMediaImage(media, rot)
+        recognizer.process(input)
+            .addOnSuccessListener { text -> onText(text, w, h) }
+            .addOnFailureListener { e -> Log.w(TAG, "Texterkennung fehlgeschlagen", e) }
+            .addOnCompleteListener { proxy.close() }
+    }
+
+    /** Liest aus dem OCR-Ergebnis alle Karten-Indizes (Rang in der Kartenecke). */
+    private fun extractDetections(text: Text, imgH: Int): List<Detection> {
+        val out = ArrayList<Detection>()
+        val maxH = imgH * 0.2f
+        for (block in text.textBlocks) {
+            for (line in block.lines) {
+                val els = line.elements
+                if (els.isEmpty()) continue
+                val ranks = els.map { RankParser.parse(it.text, germanFaces) }
+                // Zeilen mit anderem Text (z. B. "PAYS 3 TO 2") komplett ignorieren
+                if (ranks.any { it == null }) continue
+                for ((i, el) in els.withIndex()) {
+                    val rank = ranks[i] ?: continue
+                    val bb = el.boundingBox ?: continue
+                    if (abs(el.angle) > MAX_ANGLE) continue // nur aufrechte Ecke -> jede Karte nur 1x
+                    val conf = el.confidence
+                    if (conf > 0f && conf < MIN_CONFIDENCE) continue
+                    val hgt = bb.height().toFloat()
+                    if (hgt < 8f || hgt > maxH) continue
+                    out += Detection(
+                        rank,
+                        Box(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat()),
+                    )
+                }
+            }
+        }
+        return DetectionFilter.suppressStacked(out)
+    }
+
+    private fun onText(text: Text, imgW: Int, imgH: Int) {
+        if (isDestroyed || paused) return
+        val now = SystemClock.elapsedRealtime()
+        val dets = extractDetections(text, imgH)
+        val events = tracker.update(dets, now)
+
+        var changed = false
+        for (ev in events) {
+            when (ev) {
+                is TrackEvent.NewCard -> {
+                    val entry = counter.addRank(ev.rank, fromCamera = true)
+                    ev.track.entryId = entry.id
+                    changed = true
+                }
+                is TrackEvent.Corrected -> {
+                    val id = ev.track.entryId
+                    if (id != null && counter.correct(id, ev.newRank)) changed = true
+                }
+                is TrackEvent.TableCleared -> Unit // neue Runde, Zählung läuft weiter
+            }
+        }
+
+        val round = evaluateRound(imgH, now)
+        renderAdvice(round)
+        drawOverlay(imgW, imgH, round)
+        statusText.text = "Kamera aktiv · ${dets.size} Index erkannt"
+
+        if (changed) onCountChanged()
+    }
+
+    // =====================================================================
+    // Runde auswerten: Dealer-Karte + Spieler-Hände -> Vorschläge
+    // =====================================================================
+
+    private class HandView(val cards: List<CardOnTable>, val advice: Advice?)
+
+    private class RoundView(
+        val upcard: Rank?,
+        val upcardBox: Box?,
+        val dealerCards: Int,
+        val hands: List<HandView>,
+    )
+
+    private fun evaluateRound(imgH: Int, now: Long): RoundView {
+        val zoneY = dealerZone * imgH
+        val live = tracker.allTracks.filter { it.confirmed && now - it.lastSeen < LIVE_MS }
+        val dealer = live.filter { it.box.cy < zoneY }.sortedBy { it.confirmedAt }
+        val up = dealer.firstOrNull()
+        val upRank = up?.countedRank
+
+        val playerCards = live
+            .filter { it.box.cy >= zoneY }
+            .mapNotNull { t -> t.countedRank?.let { CardOnTable(it, t.box.cx, t.box.cy, t.box.h) } }
+        val tc = counter.trueCount
+        val hands = HandGrouper.group(playerCards).map { hand ->
+            val adv = if (upRank != null && hand.size >= 2 && dealer.size < 2) {
+                Strategy.advise(hand.map { it.rank }, upRank, tc)
+            } else {
+                null
+            }
+            HandView(hand, adv)
+        }
+        return RoundView(upRank, up?.box, dealer.size, hands)
+    }
+
+    private fun renderAdvice(round: RoundView?) {
+        val lines = ArrayList<String>()
+        val spoken = ArrayList<String>()
+        if (round != null && round.hands.isNotEmpty()) {
+            when {
+                round.upcard == null -> lines += "Vorschlag: warte auf Dealer-Karte (oberer Bildteil)"
+                round.dealerCards >= 2 -> lines += "Dealer ist am Zug"
+                else -> {
+                    if (round.upcard == Rank.ACE) {
+                        val ins = Strategy.takeInsurance(counter.trueCount)
+                        lines += if (ins) "Versicherung: JA (TC ≥ +3)" else "Versicherung: nein"
+                        if (ins) spoken += "Versicherung nehmen"
+                    }
+                    val multi = round.hands.size > 1
+                    round.hands.forEachIndexed { i, hv ->
+                        val a = hv.advice ?: return@forEachIndexed
+                        val prefix = if (multi) "Hand ${i + 1}: " else "➜ "
+                        val dev = a.note?.let { " · $it" } ?: ""
+                        lines += "$prefix${a.move.de.uppercase()}  (${a.hand})$dev"
+                        spoken += if (multi) "Hand ${i + 1} ${a.move.de}" else a.move.de
+                    }
+                }
+            }
+        }
+        adviceText.text = if (lines.isEmpty()) "Vorschlag erscheint, sobald Dealer- und Spielerkarten im Bild sind" else lines.joinToString("\n")
+        spokenAdvice = spoken
+    }
+
+    private fun drawOverlay(imgW: Int, imgH: Int, round: RoundView) {
+        val marks = tracker.allTracks.map { t ->
+            val label = t.countedRank?.label ?: t.majority().first.label
+            OverlayView.Mark(t.box, label, t.confirmed)
+        }
+        val labels = ArrayList<OverlayView.Label>()
+        round.upcardBox?.let { labels += OverlayView.Label(it.left, it.top, "Dealer", false) }
+        for (hv in round.hands) {
+            val left = hv.cards.minOf { it.cx - it.h }
+            val top = hv.cards.minOf { it.cy - it.h }
+            val total = Strategy.value(hv.cards.map { it.rank })
+            val txt = buildString {
+                append(if (total.soft) "Soft ${total.total}" else "${total.total}")
+                hv.advice?.let { append(" → ").append(it.move.de) }
+            }
+            labels += OverlayView.Label(left, top, txt, hv.advice != null)
+        }
+        overlay.show(imgW, imgH, dealerZone, marks, labels)
+    }
+
+    // =====================================================================
+    // Zählstand, Ansage, Bedienung
+    // =====================================================================
+
+    private fun manual(label: String, value: Int) {
+        counter.add(label, value, fromCamera = false)
+        onCountChanged()
+    }
+
+    private fun onCountChanged() {
+        refreshCount()
+        saveState()
+        handler.removeCallbacks(announceRunnable)
+        handler.postDelayed(announceRunnable, ANNOUNCE_DELAY_MS)
+    }
+
+    private fun refreshCount() {
+        val rc = counter.runningCount
+        val tc = counter.trueCount
+        runningText.text = Fmt.signedInt(rc)
+        runningText.setTextColor(colorFor(rc.toDouble()))
+        trueText.text = Fmt.signed1(tc)
+        trueText.setTextColor(colorFor(tc))
+        infoText.text = "Karten ${counter.cardsSeen} · Decks übrig ${Fmt.dec1(counter.decksRemaining)}/${counter.decks}" +
+            " · Einsatz ${counter.betUnits} E · Vorteil ${Fmt.signed1(counter.edgePercent)} %"
+        val recent = counter.recent(14)
+        recentText.text = if (recent.isEmpty()) "Noch keine Karten gezählt" else "Letzte: " + recent.joinToString("  ") { it.label }
+    }
+
+    private fun colorFor(v: Double): Int = ContextCompat.getColor(
+        this,
+        when {
+            v >= 0.05 -> R.color.positive
+            v <= -0.05 -> R.color.negative
+            else -> R.color.text
+        },
+    )
+
+    private fun announce(force: Boolean) {
+        val parts = ArrayList<String>()
+        parts += "Count ${Fmt.spokenInt(counter.runningCount)}"
+        parts += "True Count ${Fmt.spoken1(counter.trueCount)}"
+        if (speakAdvice) parts += spokenAdvice
+        val sentence = parts.joinToString(". ") + "."
+        if (!force && sentence == lastSpoken) return
+        lastSpoken = sentence
+        announcer.speak(sentence)
+    }
+
+    private fun confirmNewShoe() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Neuer Shoe?")
+            .setMessage("Zählstand auf 0 setzen (neu gemischt).")
+            .setPositiveButton("Ja, neu") { _, _ ->
+                counter.resetShoe()
+                tracker.clear()
+                overlay.clear()
+                renderAdvice(null)
+                lastSpoken = ""
+                refreshCount()
+                saveState()
+                announcer.speak("Neuer Shoe. Count null.")
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
+    }
+
+    private fun togglePause() {
+        paused = !paused
+        btnPause.text = if (paused) "Weiter" else "Pause"
+        statusText.text = if (paused) "Kamera-Zählung pausiert" else "Kamera aktiv"
+        if (paused) overlay.clear()
+    }
+
+    private fun showSettings() {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        box.addView(TextView(this).apply { text = "Anzahl Decks im Shoe" })
+        val picker = NumberPicker(this).apply {
+            minValue = CardCounter.MIN_DECKS
+            maxValue = CardCounter.MAX_DECKS
+            value = counter.decks
+            wrapSelectorWheel = false
+        }
+        box.addView(picker)
+        val cbSpeech = CheckBox(this).apply {
+            text = "Sprachansage (Count und True Count)"
+            isChecked = speechOn
+        }
+        val cbAdvice = CheckBox(this).apply {
+            text = "Zug-Vorschlag mit ansagen"
+            isChecked = speakAdvice
+        }
+        val cbGerman = CheckBox(this).apply {
+            text = "Deutsche Kartenindizes (B = Bube, D = Dame)"
+            isChecked = germanFaces
+        }
+        box.addView(cbSpeech)
+        box.addView(cbAdvice)
+        box.addView(cbGerman)
+
+        val zoneLabel = TextView(this)
+        fun zoneText(p: Int) = "Dealer-Zone (oberer Bildteil): ${p + 20} %"
+        val zoneBar = SeekBar(this).apply {
+            max = 60
+            progress = ((dealerZone * 100).toInt() - 20).coerceIn(0, 60)
+        }
+        zoneLabel.text = zoneText(zoneBar.progress)
+        zoneBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                zoneLabel.text = zoneText(progress)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        box.addView(zoneLabel)
+        box.addView(zoneBar)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Einstellungen")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("OK") { _, _ ->
+                counter.decks = picker.value
+                speechOn = cbSpeech.isChecked
+                speakAdvice = cbAdvice.isChecked
+                germanFaces = cbGerman.isChecked
+                dealerZone = (zoneBar.progress + 20) / 100f
+                announcer.enabled = speechOn
+                saveState()
+                refreshCount()
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
+    }
+
+    // =====================================================================
+    // Speichern / Laden
+    // =====================================================================
+
+    private fun saveState() {
+        prefs.edit()
+            .putString(KEY_COUNT, counter.serialize())
+            .putBoolean(KEY_SPEECH, speechOn)
+            .putBoolean(KEY_ADVICE, speakAdvice)
+            .putBoolean(KEY_GERMAN, germanFaces)
+            .putFloat(KEY_ZONE, dealerZone)
+            .apply()
+    }
+
+    private fun loadState() {
+        counter.restore(prefs.getString(KEY_COUNT, null))
+        speechOn = prefs.getBoolean(KEY_SPEECH, true)
+        speakAdvice = prefs.getBoolean(KEY_ADVICE, true)
+        germanFaces = prefs.getBoolean(KEY_GERMAN, false)
+        dealerZone = prefs.getFloat(KEY_ZONE, 0.40f)
+    }
+
+    companion object {
+        private const val TAG = "BJZaehler"
+        private const val MAX_ANGLE = 40f
+        private const val MIN_CONFIDENCE = 0.3f
+        private const val LIVE_MS = 2000L
+        private const val ANNOUNCE_DELAY_MS = 1200L
+        private const val KEY_COUNT = "count"
+        private const val KEY_SPEECH = "speech"
+        private const val KEY_ADVICE = "advice"
+        private const val KEY_GERMAN = "german"
+        private const val KEY_ZONE = "zone"
+    }
+}
