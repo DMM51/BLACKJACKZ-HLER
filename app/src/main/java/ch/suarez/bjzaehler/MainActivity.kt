@@ -367,7 +367,9 @@ class MainActivity : AppCompatActivity() {
             // KI-Kontrolle: Eck-Indizes nur im Bereich der gefundenen Karten lesen
             var pips: List<Pip>? = null
             val det = detector
-            if (kiOn && det != null && found.isNotEmpty() && (kiWanted || frameNo % 6 == 0L)) {
+            // (bei neuen Karten jedes 2. Bild, sonst jedes 8. – das Modell braucht Rechenzeit)
+            val fn = frameNo
+            if (kiOn && det != null && found.isNotEmpty() && ((kiWanted && fn % 2 == 0L) || fn % 8 == 0L)) {
                 val l = found.minOf { it.quad.left }
                 val r = found.maxOf { it.quad.right }
                 val tp = found.minOf { it.quad.top }
@@ -646,7 +648,8 @@ class MainActivity : AppCompatActivity() {
         if (round.dealerPlaying) return
         for (h in round.hands) {
             val a = h.advice ?: continue
-            val key = "${h.seat}/${h.part}"
+            // pro Hand und Kartenzahl: nach jeder neuen Karte kommt der Vorschlag wieder
+            val key = "${h.seat}/${h.part}/${h.cards.size}"
             if (spokenAdvice[key] == a.move) continue
             spokenAdvice[key] = a.move
             Readout.advice(h, seats)?.let { pendingAdvice += it }
