@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     private var speechOn = true
     private var speakAdvice = true
     private var germanFaces = false
+    private var showDebug = true // gelesenen Text grau anzeigen (zum Testen)
     private var dealerZone = 0.40f // oberer Bildanteil = Dealer
 
     @Volatile
@@ -200,7 +201,7 @@ class MainActivity : AppCompatActivity() {
                         .setAspectRatioStrategy(ratio)
                         .setResolutionStrategy(
                             ResolutionStrategy(
-                                Size(1280, 720),
+                                Size(1920, 1080), // hohe Auflösung: kleine Kartenecken besser lesbar
                                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                             ),
                         )
@@ -240,28 +241,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Liest aus dem OCR-Ergebnis alle Karten-Indizes (Rang in der Kartenecke). */
-    private fun extractDetections(text: Text, imgH: Int): List<Detection> {
+    private fun extractDetections(text: Text, imgH: Int, raw: MutableList<OverlayView.Mark>?): List<Detection> {
         val out = ArrayList<Detection>()
         val maxH = imgH * 0.2f
         for (block in text.textBlocks) {
             for (line in block.lines) {
                 val els = line.elements
                 if (els.isEmpty()) continue
-                val ranks = els.map { RankParser.parse(it.text, germanFaces) }
-                // Zeilen mit anderem Text (z. B. "PAYS 3 TO 2") komplett ignorieren
-                if (ranks.any { it == null }) continue
+                if (raw != null) {
+                    for (el in els) {
+                        val bb = el.boundingBox ?: continue
+                        raw += OverlayView.Mark(
+                            Box(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat()),
+                            el.text,
+                            false,
+                        )
+                    }
+                }
+                // Zeilen mit normalem Text (z. B. "PAYS 3 TO 2") komplett ignorieren
+                val tokens = RankParser.parseLine(els.map { it.text }, germanFaces) ?: continue
                 for ((i, el) in els.withIndex()) {
-                    val rank = ranks[i] ?: continue
+                    val tok = tokens[i] ?: continue
                     val bb = el.boundingBox ?: continue
                     if (abs(el.angle) > MAX_ANGLE) continue // nur aufrechte Ecke -> jede Karte nur 1x
-                    val conf = el.confidence
-                    if (conf > 0f && conf < MIN_CONFIDENCE) continue
                     val hgt = bb.height().toFloat()
-                    if (hgt < 8f || hgt > maxH) continue
-                    out += Detection(
-                        rank,
-                        Box(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat()),
-                    )
+                    if (hgt < MIN_HEIGHT_PX || hgt > maxH) continue
+                    // Bei "Q♥" nur den Rang-Teil als Box nehmen
+                    val right = if (tok.partial) minOf(bb.right.toFloat(), bb.left + hgt * 0.9f) else bb.right.toFloat()
+                    out += Detection(tok.rank, Box(bb.left.toFloat(), bb.top.toFloat(), right, bb.bottom.toFloat()))
                 }
             }
         }
@@ -271,7 +278,8 @@ class MainActivity : AppCompatActivity() {
     private fun onText(text: Text, imgW: Int, imgH: Int) {
         if (isDestroyed || paused) return
         val now = SystemClock.elapsedRealtime()
-        val dets = extractDetections(text, imgH)
+        val raw = if (showDebug) ArrayList<OverlayView.Mark>() else null
+        val dets = extractDetections(text, imgH, raw)
         val events = tracker.update(dets, now)
 
         var changed = false
@@ -292,8 +300,9 @@ class MainActivity : AppCompatActivity() {
 
         val round = evaluateRound(imgH, now)
         renderAdvice(round)
-        drawOverlay(imgW, imgH, round)
-        statusText.text = "Kamera aktiv · ${dets.size} Index erkannt"
+        drawOverlay(imgW, imgH, round, raw.orEmpty())
+        val textCount = text.textBlocks.sumOf { b -> b.lines.sumOf { it.elements.size } }
+        statusText.text = "Kamera aktiv · Text: $textCount · Karten: ${dets.size}"
 
         if (changed) onCountChanged()
     }
@@ -361,7 +370,7 @@ class MainActivity : AppCompatActivity() {
         spokenAdvice = spoken
     }
 
-    private fun drawOverlay(imgW: Int, imgH: Int, round: RoundView) {
+    private fun drawOverlay(imgW: Int, imgH: Int, round: RoundView, raw: List<OverlayView.Mark>) {
         val marks = tracker.allTracks.map { t ->
             val label = t.countedRank?.label ?: t.majority().first.label
             OverlayView.Mark(t.box, label, t.confirmed)
@@ -378,7 +387,7 @@ class MainActivity : AppCompatActivity() {
             }
             labels += OverlayView.Label(left, top, txt, hv.advice != null)
         }
-        overlay.show(imgW, imgH, dealerZone, marks, labels)
+        overlay.show(imgW, imgH, dealerZone, marks, labels, raw)
     }
 
     // =====================================================================
@@ -481,9 +490,14 @@ class MainActivity : AppCompatActivity() {
             text = "Deutsche Kartenindizes (B = Bube, D = Dame)"
             isChecked = germanFaces
         }
+        val cbDebug = CheckBox(this).apply {
+            text = "Gelesenen Text anzeigen (grau, zum Testen)"
+            isChecked = showDebug
+        }
         box.addView(cbSpeech)
         box.addView(cbAdvice)
         box.addView(cbGerman)
+        box.addView(cbDebug)
 
         val zoneLabel = TextView(this)
         fun zoneText(p: Int) = "Dealer-Zone (oberer Bildteil): ${p + 20} %"
@@ -511,6 +525,7 @@ class MainActivity : AppCompatActivity() {
                 speechOn = cbSpeech.isChecked
                 speakAdvice = cbAdvice.isChecked
                 germanFaces = cbGerman.isChecked
+                showDebug = cbDebug.isChecked
                 dealerZone = (zoneBar.progress + 20) / 100f
                 announcer.enabled = speechOn
                 saveState()
@@ -530,6 +545,7 @@ class MainActivity : AppCompatActivity() {
             .putBoolean(KEY_SPEECH, speechOn)
             .putBoolean(KEY_ADVICE, speakAdvice)
             .putBoolean(KEY_GERMAN, germanFaces)
+            .putBoolean(KEY_DEBUG, showDebug)
             .putFloat(KEY_ZONE, dealerZone)
             .apply()
     }
@@ -539,19 +555,21 @@ class MainActivity : AppCompatActivity() {
         speechOn = prefs.getBoolean(KEY_SPEECH, true)
         speakAdvice = prefs.getBoolean(KEY_ADVICE, true)
         germanFaces = prefs.getBoolean(KEY_GERMAN, false)
+        showDebug = prefs.getBoolean(KEY_DEBUG, true)
         dealerZone = prefs.getFloat(KEY_ZONE, 0.40f)
     }
 
     companion object {
         private const val TAG = "BJZaehler"
         private const val MAX_ANGLE = 40f
-        private const val MIN_CONFIDENCE = 0.3f
+        private const val MIN_HEIGHT_PX = 6f
         private const val LIVE_MS = 2000L
         private const val ANNOUNCE_DELAY_MS = 1200L
         private const val KEY_COUNT = "count"
         private const val KEY_SPEECH = "speech"
         private const val KEY_ADVICE = "advice"
         private const val KEY_GERMAN = "german"
+        private const val KEY_DEBUG = "debug"
         private const val KEY_ZONE = "zone"
     }
 }

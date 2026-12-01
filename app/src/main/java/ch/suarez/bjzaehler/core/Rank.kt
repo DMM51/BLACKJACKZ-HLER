@@ -55,4 +55,38 @@ object RankParser {
             else -> null
         }
     }
+
+    /** Zeichen, als die OCR ein Farbsymbol neben dem Rang oft liest (♥ → V/Y/W/U, ♦ → O). */
+    private val suitLookalikes = setOf('V', 'Y', 'W', 'U', 'O')
+
+    /** Ergebnis für ein OCR-Wort: [rank] = erkannter Rang, [partial] = nur das erste Zeichen zählt. */
+    data class Token(val rank: Rank, val partial: Boolean)
+
+    /**
+     * Wertet eine ganze OCR-Zeile aus.
+     * @return null, wenn die Zeile normaler Text ist (z. B. "BLACKJACK PAYS 3 TO 2"),
+     *         sonst pro Wort ein [Token] oder null (Wort ignorieren, z. B. Symbol oder "19").
+     */
+    fun parseLine(words: List<String>, germanFaces: Boolean = false): List<Token?>? {
+        val out = ArrayList<Token?>(words.size)
+        for (raw in words) {
+            val t = raw.trim().uppercase().filter { it.isLetterOrDigit() }
+            when {
+                t.isEmpty() -> out += null // reines Symbol (♥ ♠ …)
+                t.length >= 3 -> return null // echtes Wort -> ganze Zeile ist Text
+                t.length == 1 -> out += parse(t, germanFaces)?.let { Token(it, false) }
+                else -> {
+                    val full = parse(t, germanFaces)
+                    val first = parse(t.substring(0, 1), germanFaces)
+                    when {
+                        full != null -> out += Token(full, false) // "10"
+                        first != null && t[1] in suitLookalikes -> out += Token(first, true) // "QV" = Q♥
+                        t[0].isLetter() && t[1].isLetter() -> return null // Wort wie "TO", "AT", "BJ"
+                        else -> out += null // z. B. Handwert "19"
+                    }
+                }
+            }
+        }
+        return out
+    }
 }

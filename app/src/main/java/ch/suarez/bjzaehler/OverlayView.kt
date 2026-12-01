@@ -62,19 +62,39 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private var dealerZone = 0.4f
     private var marks: List<Mark> = emptyList()
     private var labels: List<Label> = emptyList()
+    private var raw: List<Mark> = emptyList()
 
-    fun show(imgW: Int, imgH: Int, dealerZone: Float, marks: List<Mark>, labels: List<Label>) {
+    private val rawBox = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = Color.argb(170, 200, 200, 200)
+    }
+    private val rawText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 11f * density
+        color = Color.argb(220, 220, 220, 220)
+    }
+
+    fun show(
+        imgW: Int,
+        imgH: Int,
+        dealerZone: Float,
+        marks: List<Mark>,
+        labels: List<Label>,
+        raw: List<Mark> = emptyList(),
+    ) {
         this.imgW = imgW
         this.imgH = imgH
         this.dealerZone = dealerZone
         this.marks = marks
         this.labels = labels
+        this.raw = raw
         invalidate()
     }
 
     fun clear() {
         marks = emptyList()
         labels = emptyList()
+        raw = emptyList()
         invalidate()
     }
 
@@ -93,8 +113,16 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         canvas.drawText("DEALER ▲", 10f * density, zy - 6f * density, zoneText)
         canvas.drawText("SPIELER ▼", 10f * density, zy + 16f * density, zoneText)
 
-        // Erkannte Karten
         val r = RectF()
+
+        // Gelesener Text (Debug, grau)
+        for (m in raw) {
+            r.set(mx(m.box.left), my(m.box.top), mx(m.box.right), my(m.box.bottom))
+            canvas.drawRect(r, rawBox)
+            canvas.drawText(m.text, r.left, r.bottom + rawText.textSize, rawText)
+        }
+
+        // Erkannte Karten
         for (m in marks) {
             r.set(mx(m.box.left), my(m.box.top), mx(m.box.right), my(m.box.bottom))
             r.inset(-4f * density, -4f * density)
