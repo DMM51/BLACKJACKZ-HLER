@@ -9,9 +9,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import ch.suarez.bjzaehler.core.Box
-import ch.suarez.bjzaehler.core.SeatMapper
-import kotlin.math.cos
-import kotlin.math.sin
+import ch.suarez.bjzaehler.core.SeatPoint
 import kotlin.math.max
 
 /**
@@ -60,27 +58,22 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         isFakeBoldText = true
     }
 
-    private val r0 = RectF()
     private var imgW = 0
     private var imgH = 0
     private var dealerZone = 0.4f
     private var marks: List<Mark> = emptyList()
     private var labels: List<Label> = emptyList()
     private var raw: List<Mark> = emptyList()
-    private var seats = 1
+    private var seatPoints: List<SeatPoint> = emptyList()
     private var mySeat = 0
-    private val seatLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 14f * density
-        color = Color.argb(200, 230, 180, 80)
+    private val seatText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 12f * density
+        color = Color.BLACK
         isFakeBoldText = true
         textAlign = Paint.Align.CENTER
     }
-    private val seatLabelMine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 16f * density
-        color = Color.rgb(76, 208, 125)
-        isFakeBoldText = true
-        textAlign = Paint.Align.CENTER
-    }
+    private val seatDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(210, 230, 180, 80) }
+    private val seatDotMine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(76, 208, 125) }
 
     private val rawBox = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -99,10 +92,10 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         marks: List<Mark>,
         labels: List<Label>,
         raw: List<Mark> = emptyList(),
-        seats: Int = 1,
+        seatPoints: List<SeatPoint> = emptyList(),
         mySeat: Int = 0,
     ) {
-        this.seats = seats
+        this.seatPoints = seatPoints
         this.mySeat = mySeat
         this.imgW = imgW
         this.imgH = imgH
@@ -111,6 +104,21 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         this.labels = labels
         this.raw = raw
         invalidate()
+    }
+
+    private fun mapping(): Triple<Float, Float, Float>? {
+        if (imgW == 0 || imgH == 0 || width == 0 || height == 0) return null
+        val scale = max(width.toFloat() / imgW, height.toFloat() / imgH)
+        return Triple(scale, (width - imgW * scale) / 2f, (height - imgH * scale) / 2f)
+    }
+
+    /** Bildgrösse (Breite, Höhe) des letzten Kamerabilds. */
+    fun imageSize(): Pair<Int, Int>? = if (imgW == 0 || imgH == 0) null else imgW to imgH
+
+    /** Rechnet einen Tipp auf die View in Bildpixel um. */
+    fun viewToImage(x: Float, y: Float): Pair<Float, Float>? {
+        val (scale, dx, dy) = mapping() ?: return null
+        return ((x - dx) / scale) to ((y - dy) / scale)
     }
 
     fun clear() {
@@ -122,42 +130,22 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (imgW == 0 || imgH == 0) return
-        val scale = max(width.toFloat() / imgW, height.toFloat() / imgH)
-        val dx = (width - imgW * scale) / 2f
-        val dy = (height - imgH * scale) / 2f
+        val (scale, dx, dy) = mapping() ?: return
         fun mx(x: Float) = x * scale + dx
         fun my(y: Float) = y * scale + dy
 
         // Dealer-Zone
         val zy = my(dealerZone * imgH)
         canvas.drawLine(0f, zy, width.toFloat(), zy, zonePaint)
-        canvas.drawText("DEALER ▲", 10f * density, zy - 6f * density, zoneText)
-        canvas.drawText("SPIELER ▼", 10f * density, zy + 16f * density, zoneText)
+        canvas.drawText("DEALER", 10f * density, zy - 6f * density, zoneText)
 
-        // Halbkreis mit Plätzen (wie am Blackjack-Tisch)
-        if (seats > 1) {
-            val cx = imgW / 2f
-            val cyImg = dealerZone * imgH
-            val near = imgW * 0.12f
-            val far = imgW * 1.2f
-            val arcR = imgW * 0.12f
-            r0.set(mx(cx - arcR), my(cyImg - arcR), mx(cx + arcR), my(cyImg + arcR))
-            canvas.drawArc(r0, 0f, 180f, false, zonePaint)
-            for (a in SeatMapper.dividerAngles(seats)) {
-                val rad = Math.toRadians(a.toDouble())
-                val c = cos(rad).toFloat()
-                val sn = sin(rad).toFloat()
-                canvas.drawLine(mx(cx + c * near), my(cyImg + sn * near), mx(cx + c * far), my(cyImg + sn * far), zonePaint)
-            }
-            val labelR = imgW * 0.42f
-            for (seat in 0 until seats) {
-                val rad = Math.toRadians(SeatMapper.centerAngle(seat, seats).toDouble())
-                val lx = mx(cx + cos(rad).toFloat() * labelR)
-                val ly = my(cyImg + sin(rad).toFloat() * labelR)
-                val mine = mySeat == seat + 1
-                canvas.drawText(if (mine) "Platz ${seat + 1} (ich)" else "Platz ${seat + 1}", lx, ly, if (mine) seatLabelMine else seatLabel)
-            }
+        // Spielerplätze als kleine nummerierte Punkte (Platz 1 = links)
+        val dotR = 11f * density
+        for ((i, p) in seatPoints.withIndex()) {
+            val px = mx(p.x * imgW)
+            val py = my(p.y * imgH)
+            canvas.drawCircle(px, py, dotR, if (mySeat == i + 1) seatDotMine else seatDot)
+            canvas.drawText("${i + 1}", px, py + seatText.textSize * 0.36f, seatText)
         }
 
         val r = RectF()
@@ -166,7 +154,7 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         for (m in raw) {
             r.set(mx(m.box.left), my(m.box.top), mx(m.box.right), my(m.box.bottom))
             canvas.drawRect(r, rawBox)
-            canvas.drawText(m.text, r.left, r.bottom + rawText.textSize, rawText)
+            if (m.text.isNotEmpty()) canvas.drawText(m.text, r.left, r.bottom + rawText.textSize, rawText)
         }
 
         // Erkannte Karten

@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.util.Size
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.LinearLayout
@@ -42,6 +43,7 @@ import ch.suarez.bjzaehler.core.HandGrouper
 import ch.suarez.bjzaehler.core.Rank
 import ch.suarez.bjzaehler.core.RankParser
 import ch.suarez.bjzaehler.core.SeatMapper
+import ch.suarez.bjzaehler.core.SeatPoint
 import ch.suarez.bjzaehler.core.Strategy
 import ch.suarez.bjzaehler.core.TrackEvent
 import com.google.android.material.button.MaterialButton
@@ -83,8 +85,11 @@ class MainActivity : AppCompatActivity() {
     private var speakAdvice = true
     private var germanFaces = false
     private var showDebug = true // gelesenen Text grau anzeigen (zum Testen)
-    private var seats = 1 // Anzahl Spielerplätze im Halbkreis
+    private var seats = 1 // Anzahl Spielerplätze am Tisch
     private var mySeat = 0 // 0 = alle ansagen, sonst eigener Platz (1-basiert)
+    private var seatPoints: List<SeatPoint> = emptyList() // Position jedes Platzes (normalisiert)
+    private var calibrating = -1 // >= 0: als Nächstes wird dieser Platz angetippt
+    private var hiRes = true // Analyse in 4K (genauer, langsamer)
     private var dealerZone = 0.40f // oberer Bildanteil = Dealer
 
     @Volatile
@@ -160,6 +165,16 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
 
+        // Plätze antippen (nur im Einstell-Modus)
+        overlay.setOnTouchListener { _, ev ->
+            if (calibrating < 0) return@setOnTouchListener false
+            if (ev.action == MotionEvent.ACTION_UP) {
+                val pt = overlay.viewToImage(ev.x, ev.y)
+                if (pt != null) onSeatTapped(pt.first, pt.second)
+            }
+            true
+        }
+
         refreshCount()
         renderAdvice(null)
 
@@ -204,8 +219,9 @@ class MainActivity : AppCompatActivity() {
                         .setAspectRatioStrategy(ratio)
                         .setResolutionStrategy(
                             ResolutionStrategy(
-                                Size(1920, 1080), // hohe Auflösung: kleine Kartenecken besser lesbar
-                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                // 4K: kleine Kartenecken (z. B. auf einem Bildschirm) werden lesbar
+                                if (hiRes) Size(3840, 2160) else Size(1920, 1080),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
                             ),
                         )
                         .build(),
@@ -243,8 +259,20 @@ class MainActivity : AppCompatActivity() {
             .addOnCompleteListener { proxy.close() }
     }
 
+    /** Zähler, warum mögliche Karten verworfen wurden (für die Test-Anzeige). */
+    private class Rejects {
+        var angle = 0
+        var size = 0
+        var line = 0
+    }
+
     /** Liest aus dem OCR-Ergebnis alle Karten-Indizes (Rang in der Kartenecke). */
-    private fun extractDetections(text: Text, imgH: Int, raw: MutableList<OverlayView.Mark>?): List<Detection> {
+    private fun extractDetections(
+        text: Text,
+        imgH: Int,
+        raw: MutableList<OverlayView.Mark>?,
+        rej: Rejects,
+    ): List<Detection> {
         val out = ArrayList<Detection>()
         val maxH = imgH * 0.2f
         for (block in text.textBlocks) {
@@ -254,21 +282,33 @@ class MainActivity : AppCompatActivity() {
                 if (raw != null) {
                     for (el in els) {
                         val bb = el.boundingBox ?: continue
+                        // nur kurze Texte beschriften (mögliche Kartenecken), sonst nur Rahmen
                         raw += OverlayView.Mark(
                             Box(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat()),
-                            el.text,
+                            if (el.text.length <= 2) el.text else "",
                             false,
                         )
                     }
                 }
                 // Zeilen mit normalem Text (z. B. "PAYS 3 TO 2") komplett ignorieren
-                val tokens = RankParser.parseLine(els.map { it.text }, germanFaces) ?: continue
+                val words = els.map { it.text }
+                val tokens = RankParser.parseLine(words, germanFaces)
+                if (tokens == null) {
+                    if (words.any { RankParser.parse(it, germanFaces) != null }) rej.line++
+                    continue
+                }
                 for ((i, el) in els.withIndex()) {
                     val tok = tokens[i] ?: continue
                     val bb = el.boundingBox ?: continue
-                    if (abs(el.angle) > MAX_ANGLE) continue // nur aufrechte Ecke -> jede Karte nur 1x
+                    if (abs(el.angle) > MAX_ANGLE) { // nur aufrechte Ecke -> jede Karte nur 1x
+                        rej.angle++
+                        continue
+                    }
                     val hgt = bb.height().toFloat()
-                    if (hgt < MIN_HEIGHT_PX || hgt > maxH) continue
+                    if (hgt < MIN_HEIGHT_PX || hgt > maxH) {
+                        rej.size++
+                        continue
+                    }
                     // Bei "Q♥" nur den Rang-Teil als Box nehmen
                     val right = if (tok.partial) minOf(bb.right.toFloat(), bb.left + hgt * 0.9f) else bb.right.toFloat()
                     out += Detection(tok.rank, Box(bb.left.toFloat(), bb.top.toFloat(), right, bb.bottom.toFloat()))
@@ -282,7 +322,8 @@ class MainActivity : AppCompatActivity() {
         if (isDestroyed || paused) return
         val now = SystemClock.elapsedRealtime()
         val raw = if (showDebug) ArrayList<OverlayView.Mark>() else null
-        val dets = extractDetections(text, imgH, raw)
+        val rej = Rejects()
+        val dets = extractDetections(text, imgH, raw, rej)
         val events = tracker.update(dets, now)
 
         var changed = false
@@ -304,8 +345,14 @@ class MainActivity : AppCompatActivity() {
         val round = evaluateRound(imgW, imgH, now)
         renderAdvice(round)
         drawOverlay(imgW, imgH, round, raw.orEmpty())
-        val textCount = text.textBlocks.sumOf { b -> b.lines.sumOf { it.elements.size } }
-        statusText.text = "Kamera aktiv · Text: $textCount · Karten: ${dets.size}"
+        if (calibrating < 0) {
+            statusText.text = if (showDebug) {
+                val textCount = text.textBlocks.sumOf { b -> b.lines.sumOf { it.elements.size } }
+                "${imgH}p · Text $textCount · Karten ${dets.size} · verworfen: Winkel ${rej.angle}, Grösse ${rej.size}, Zeile ${rej.line}"
+            } else {
+                "Karten im Bild: ${dets.size}"
+            }
+        }
 
         if (changed) onCountChanged()
     }
@@ -340,7 +387,7 @@ class MainActivity : AppCompatActivity() {
         val grouped = HandGrouper.group(playerCards).map { hand ->
             val mx = hand.map { it.cx }.average().toFloat()
             val my = hand.map { it.cy }.average().toFloat()
-            SeatMapper.seatOf(mx, my, imgW, zoneY, seats) to hand
+            SeatMapper.nearestSeat(mx, my, imgW, imgH, activeSeatPoints()) to hand
         }.sortedWith(compareBy({ it.first }, { p -> p.second.minOf { it.cx } }))
 
         val perSeat = grouped.groupingBy { it.first }.eachCount()
@@ -413,7 +460,34 @@ class MainActivity : AppCompatActivity() {
             }
             labels += OverlayView.Label(left, top, txt, hv.advice != null)
         }
-        overlay.show(imgW, imgH, dealerZone, marks, labels, raw, seats, mySeat)
+        overlay.show(imgW, imgH, dealerZone, marks, labels, raw, if (seats > 1) activeSeatPoints() else emptyList(), mySeat)
+    }
+
+    /** Angetippte Plätze, sonst Vorgabe-Halbkreis. */
+    private fun activeSeatPoints(): List<SeatPoint> =
+        if (seatPoints.size == seats) seatPoints else SeatMapper.defaultPoints(seats, dealerZone)
+
+    private fun startSeatCalibration() {
+        if (seats <= 1) {
+            statusText.text = "Erst unter Optionen mehr als 1 Spielerplatz wählen"
+            return
+        }
+        seatPoints = emptyList()
+        calibrating = 0
+        statusText.text = "Tippe ins Bild, wo die Karten von Platz 1 liegen (von $seats)"
+    }
+
+    private fun onSeatTapped(x: Float, y: Float) {
+        val img = overlay.imageSize() ?: return
+        seatPoints = seatPoints + SeatPoint(x / img.first, y / img.second)
+        calibrating++
+        if (calibrating >= seats) {
+            calibrating = -1
+            saveState()
+            statusText.text = "Plätze gespeichert"
+        } else {
+            statusText.text = "Tippe auf Platz ${calibrating + 1} (von $seats)"
+        }
     }
 
     // =====================================================================
@@ -540,7 +614,12 @@ class MainActivity : AppCompatActivity() {
         box.addView(cbSpeech)
         box.addView(cbAdvice)
         box.addView(cbGerman)
+        val cbHiRes = CheckBox(this).apply {
+            text = "Hohe Auflösung (4K): erkennt kleine Karten, etwas langsamer"
+            isChecked = hiRes
+        }
         box.addView(cbDebug)
+        box.addView(cbHiRes)
 
         val zoneLabel = TextView(this)
         fun zoneText(p: Int) = "Dealer-Zone (oberer Bildteil): ${p + 20} %"
@@ -569,12 +648,23 @@ class MainActivity : AppCompatActivity() {
                 speakAdvice = cbAdvice.isChecked
                 germanFaces = cbGerman.isChecked
                 showDebug = cbDebug.isChecked
+                if (seatPicker.value != seats) seatPoints = emptyList()
                 seats = seatPicker.value
                 mySeat = if (myPicker.value > seats) 0 else myPicker.value
+                val resChanged = cbHiRes.isChecked != hiRes
+                hiRes = cbHiRes.isChecked
+                if (resChanged) startCamera()
                 dealerZone = (zoneBar.progress + 20) / 100f
                 announcer.enabled = speechOn
                 saveState()
                 refreshCount()
+            }
+            .setNeutralButton("Plätze antippen") { _, _ ->
+                if (seatPicker.value != seats) seatPoints = emptyList()
+                seats = seatPicker.value
+                mySeat = if (myPicker.value > seats) 0 else myPicker.value
+                saveState()
+                startSeatCalibration()
             }
             .setNegativeButton("Abbrechen", null)
             .show()
@@ -593,6 +683,8 @@ class MainActivity : AppCompatActivity() {
             .putBoolean(KEY_DEBUG, showDebug)
             .putInt(KEY_SEATS, seats)
             .putInt(KEY_MY_SEAT, mySeat)
+            .putString(KEY_SEAT_POINTS, SeatMapper.serialize(seatPoints))
+            .putBoolean(KEY_HIRES, hiRes)
             .putFloat(KEY_ZONE, dealerZone)
             .apply()
     }
@@ -605,12 +697,14 @@ class MainActivity : AppCompatActivity() {
         showDebug = prefs.getBoolean(KEY_DEBUG, true)
         seats = prefs.getInt(KEY_SEATS, 1).coerceIn(1, SeatMapper.MAX_SEATS)
         mySeat = prefs.getInt(KEY_MY_SEAT, 0).coerceIn(0, seats)
+        seatPoints = SeatMapper.parse(prefs.getString(KEY_SEAT_POINTS, null))
+        hiRes = prefs.getBoolean(KEY_HIRES, true)
         dealerZone = prefs.getFloat(KEY_ZONE, 0.40f)
     }
 
     companion object {
         private const val TAG = "BJZaehler"
-        private const val MAX_ANGLE = 40f
+        private const val MAX_ANGLE = 70f // Karten im Halbkreis liegen schräg
         private const val MIN_HEIGHT_PX = 6f
         private const val LIVE_MS = 2000L
         private const val ANNOUNCE_DELAY_MS = 1200L
@@ -621,6 +715,8 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_DEBUG = "debug"
         private const val KEY_SEATS = "seats"
         private const val KEY_MY_SEAT = "my_seat"
+        private const val KEY_SEAT_POINTS = "seat_points"
+        private const val KEY_HIRES = "hires"
         private const val KEY_ZONE = "zone"
     }
 }
