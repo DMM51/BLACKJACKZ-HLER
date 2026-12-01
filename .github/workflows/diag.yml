@@ -16,7 +16,7 @@ jobs:
       - name: Abhängigkeiten
         run: |
           pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -q ultralytics huggingface_hub
+          pip install -q ultralytics huggingface_hub onnx onnxruntime
       - name: Echte Karten-Fotos laden (Wikimedia Commons)
         run: |
           mkdir -p real
@@ -24,8 +24,8 @@ jobs:
             curl -sfL -A "BJZaehler-Test/1.0 (github.com/DMM51)" -o "real/$f" "https://commons.wikimedia.org/wiki/Special:FilePath/$f" || echo "fehlt: $f"
           done
           ls -la real
-      - name: Modelle testen
-        run: python diag.py
+      - name: Android-Pipeline nachbauen (gen4)
+        run: mkdir -p out && python diag2.py
       - name: Ergebnisse speichern
         run: |
           git config user.name "github-actions"
