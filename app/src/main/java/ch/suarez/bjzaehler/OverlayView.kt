@@ -115,6 +115,12 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     /** Bildgrösse (Breite, Höhe) des letzten Kamerabilds. */
     fun imageSize(): Pair<Int, Int>? = if (imgW == 0 || imgH == 0) null else imgW to imgH
 
+    /** Rechnet Bildpixel in View-Koordinaten um. */
+    fun imageToView(x: Float, y: Float): Pair<Float, Float>? {
+        val (scale, dx, dy) = mapping() ?: return null
+        return (x * scale + dx) to (y * scale + dy)
+    }
+
     /** Rechnet einen Tipp auf die View in Bildpixel um. */
     fun viewToImage(x: Float, y: Float): Pair<Float, Float>? {
         val (scale, dx, dy) = mapping() ?: return null

@@ -8,6 +8,7 @@ Die Handykamera schaut auf den Tisch und erkennt die Karten (offline, direkt auf
 - **KI-Kartenerkennung** (YOLO-Modell, offline auf dem Handy): erkennt jede Karte mit Rang und Farbe, auch schräg liegende; die Bildgrösse passt sich automatisch an die Kartengrösse an
 - Jede Karte wird nur **einmal** gezählt: Sie muss in mehreren Bildern an derselben Stelle erkannt werden, der Rang wird per Mehrheit bestimmt und bei Bedarf korrigiert
 - **Count** (Running Count), **True Count**, Restdecks, Einsatz-Empfehlung (TC − 1 Einheiten) und geschätzter Vorteil
+- **Automatischer Fokus** auf die erkannten Karten (Schärfe und Belichtung)
 - **Sprachansage** auf Deutsch, z. B. „Count plus 3. True Count plus 1,5. Stehen.“
 - **Zug-Vorschlag** pro Hand: Ziehen, Stehen, Verdoppeln oder Splitten, dazu Versicherung ab TC +3
 - Manuelle Korrektur mit +1 / 0 / −1 / Zurück

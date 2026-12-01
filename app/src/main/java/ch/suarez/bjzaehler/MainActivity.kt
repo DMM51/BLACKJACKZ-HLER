@@ -22,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -85,6 +86,11 @@ class MainActivity : AppCompatActivity() {
     private var showDebug = true // erkannte Kartenecken anzeigen (zum Testen)
 
     private val scaler = ScaleController() // nur im Analyse-Thread benutzt
+
+    // Automatischer Fokus
+    private var lastFocusAt = 0L
+    private var lastFocusX = -1e6f
+    private var lastFocusY = -1e6f
     private var seats = 1 // Anzahl Spielerplätze am Tisch
     private var mySeat = 0 // 0 = alle ansagen, sonst eigener Platz (1-basiert)
     private var seatPoints: List<SeatPoint> = emptyList() // Position jedes Platzes (normalisiert)
@@ -314,6 +320,7 @@ class MainActivity : AppCompatActivity() {
         renderAdvice(round)
         drawOverlay(imgW, imgH, round, raw)
         overlay.setBand(band.y.toFloat() / imgH, (band.y + band.h).toFloat() / imgH)
+        autoFocusOnCards(dets, band, imgW, now)
         if (calibrating < 0) {
             statusText.text = if (showDebug) {
                 "KI · $inW px · $ms ms · Karten ${dets.size}"
@@ -430,6 +437,29 @@ class MainActivity : AppCompatActivity() {
             labels += OverlayView.Label(left, top, txt, hv.advice != null)
         }
         overlay.show(imgW, imgH, dealerZone, marks, labels, raw, if (seats > 1) activeSeatPoints() else emptyList(), mySeat)
+    }
+
+    /**
+     * Automatischer Fokus auf die Karten: Schärfe und Belichtung werden auf die erkannten
+     * Karten gelegt (ohne Karten auf die Mitte des Erkennungsbereichs). Neu fokussiert wird nur,
+     * wenn sich die Karten deutlich verschoben haben oder spätestens alle 8 Sekunden.
+     */
+    private fun autoFocusOnCards(dets: List<Detection>, band: Tile, imgW: Int, now: Long) {
+        val cam = camera ?: return
+        if (calibrating >= 0) return
+        val ix = if (dets.isEmpty()) imgW / 2f else dets.map { it.box.cx }.average().toFloat()
+        val iy = if (dets.isEmpty()) band.y + band.h / 2f else dets.map { it.box.cy }.average().toFloat()
+        val moved = kotlin.math.hypot(ix - lastFocusX, iy - lastFocusY) > imgW * 0.15f
+        if (now - lastFocusAt < FOCUS_MIN_MS || (!moved && now - lastFocusAt < FOCUS_MAX_MS)) return
+        val v = overlay.imageToView(ix, iy) ?: return
+        lastFocusAt = now
+        lastFocusX = ix
+        lastFocusY = iy
+        val point = previewView.meteringPointFactory.createPoint(v.first, v.second)
+        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+            .disableAutoCancel()
+            .build()
+        cam.cameraControl.startFocusAndMetering(action)
     }
 
     /** Angetippte Plätze, sonst Vorgabe-Halbkreis. */
@@ -656,6 +686,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "BJZaehler"
         private const val LIVE_MS = 2000L
+        private const val FOCUS_MIN_MS = 2000L
+        private const val FOCUS_MAX_MS = 8000L
         private const val ANNOUNCE_DELAY_MS = 1200L
         private const val KEY_COUNT = "count"
         private const val KEY_SPEECH = "speech"
