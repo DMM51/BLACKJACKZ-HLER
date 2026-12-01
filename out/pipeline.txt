@@ -1,0 +1,11 @@
+gen4 input dims [['batch', 3, 'height', 'width']], classes 52
+Bicycle_cards.jpg (264, 177) band-in (640, 256) ecken=1 karten=1 ['AS']
+Bicycle_cards.jpg (264, 177) band-in (960, 416) ecken=0 karten=0 []
+Blackjack.jpg (426, 520) band-in (640, 480) ecken=2 karten=2 ['AH', 'JC']
+Blackjack.jpg (426, 520) band-in (960, 704) ecken=0 karten=0 []
+Blackjack_game_example.JPG (694, 1043) band-in (640, 608) ecken=7 karten=7 ['2D', '3D', '3D', '3D', 'AD', 'KD', 'KD']
+Blackjack_game_example.JPG (694, 1043) band-in (960, 896) ecken=25 karten=18 ['10C', '10D', '2D', '2D', '3D', '4H', '5D', '5H', '5H', '6D', '6H', '9H', 'AD', 'AD', 'JD', 'KD', 'KD', 'KS']
+CasinoCards.jpg (696, 705) band-in (640, 416) ecken=2 karten=1 ['2C']
+CasinoCards.jpg (696, 705) band-in (960, 608) ecken=0 karten=0 []
+Euchre.jpg (789, 771) band-in (640, 384) ecken=5 karten=5 ['AS', 'JC', 'JS', 'KS', 'QS']
+Euchre.jpg (789, 771) band-in (960, 576) ecken=0 karten=0 []
