@@ -1,9 +1,9 @@
 package ch.suarez.bjzaehler
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,25 +37,20 @@ import ch.suarez.bjzaehler.core.CardCounter
 import ch.suarez.bjzaehler.core.CardOnTable
 import ch.suarez.bjzaehler.core.CardTracker
 import ch.suarez.bjzaehler.core.Detection
-import ch.suarez.bjzaehler.core.DetectionFilter
 import ch.suarez.bjzaehler.core.Fmt
 import ch.suarez.bjzaehler.core.HandGrouper
 import ch.suarez.bjzaehler.core.Rank
-import ch.suarez.bjzaehler.core.RankParser
 import ch.suarez.bjzaehler.core.SeatMapper
 import ch.suarez.bjzaehler.core.SeatPoint
 import ch.suarez.bjzaehler.core.Strategy
+import ch.suarez.bjzaehler.core.Pip
+import ch.suarez.bjzaehler.core.PipMerger
+import ch.suarez.bjzaehler.core.Tiler
 import ch.suarez.bjzaehler.core.TrackEvent
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -76,20 +71,25 @@ class MainActivity : AppCompatActivity() {
     private val counter = CardCounter(6)
     private val tracker = CardTracker()
     private lateinit var announcer: Announcer
-    private lateinit var recognizer: TextRecognizer
+    @Volatile
+    private var detector: CardDetector? = null
+    private var modelState = "KI-Modell wird geladen …"
     private lateinit var analysisExecutor: ExecutorService
     private var camera: Camera? = null
 
     // ---- Einstellungen ----
     private var speechOn = true
     private var speakAdvice = true
-    private var germanFaces = false
-    private var showDebug = true // gelesenen Text grau anzeigen (zum Testen)
+    private var showDebug = true // erkannte Kartenecken anzeigen (zum Testen)
+
+    @Volatile
+    private var fineDetail = true // mehr Ausschnitte: kleine Karten, langsamer
     private var seats = 1 // Anzahl Spielerplätze am Tisch
     private var mySeat = 0 // 0 = alle ansagen, sonst eigener Platz (1-basiert)
     private var seatPoints: List<SeatPoint> = emptyList() // Position jedes Platzes (normalisiert)
     private var calibrating = -1 // >= 0: als Nächstes wird dieser Platz angetippt
     private var hiRes = true // Analyse in 4K (genauer, langsamer)
+    @Volatile
     private var dealerZone = 0.40f // oberer Bildanteil = Dealer
 
     @Volatile
@@ -134,8 +134,16 @@ class MainActivity : AppCompatActivity() {
 
         announcer = Announcer(this)
         announcer.enabled = speechOn
-        recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         analysisExecutor = Executors.newSingleThreadExecutor()
+        // KI-Modell im Hintergrund laden (vor dem ersten Kamerabild)
+        analysisExecutor.execute {
+            val d = CardDetector.load(applicationContext)
+            detector = d
+            runOnUiThread {
+                modelState = if (d != null) "KI bereit" else "KI-Modell fehlt – bitte App neu installieren"
+                statusText.text = modelState
+            }
+        }
 
         // Manuelle Eingabe (falls die Kamera eine Karte verpasst)
         findViewById<MaterialButton>(R.id.btnPlus).setOnClickListener { manual("(+)", 1) }
@@ -194,7 +202,6 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         analysisExecutor.shutdown()
-        recognizer.close()
         announcer.shutdown()
     }
 
@@ -227,6 +234,7 @@ class MainActivity : AppCompatActivity() {
                         .build(),
                 )
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
             analysis.setAnalyzer(analysisExecutor) { proxy -> analyze(proxy) }
 
@@ -234,7 +242,7 @@ class MainActivity : AppCompatActivity() {
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 btnTorch.isEnabled = camera?.cameraInfo?.hasFlashUnit() == true
-                statusText.text = "Kamera aktiv"
+                statusText.text = modelState
             } catch (e: Exception) {
                 Log.e(TAG, "Kamera konnte nicht starten", e)
                 statusText.text = "Kamera-Fehler: ${e.message}"
@@ -242,88 +250,43 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    @SuppressLint("UnsafeOptInUsageError")
+    /** Läuft im Hintergrund: KI-Erkennung auf dem aktuellen Kamerabild. */
     private fun analyze(proxy: ImageProxy) {
-        val media = proxy.image
-        if (media == null || paused) {
+        val det = detector
+        if (paused || det == null) {
             proxy.close()
             return
         }
         val rot = proxy.imageInfo.rotationDegrees
-        val w = if (rot % 180 == 0) proxy.width else proxy.height
-        val h = if (rot % 180 == 0) proxy.height else proxy.width
-        val input = InputImage.fromMediaImage(media, rot)
-        recognizer.process(input)
-            .addOnSuccessListener { text -> onText(text, w, h) }
-            .addOnFailureListener { e -> Log.w(TAG, "Texterkennung fehlgeschlagen", e) }
-            .addOnCompleteListener { proxy.close() }
-    }
+        val frame: Bitmap = try {
+            proxy.toBitmap()
+        } catch (e: Exception) {
+            Log.w(TAG, "Kamerabild nicht lesbar", e)
+            null
+        } finally {
+            proxy.close()
+        } ?: return
 
-    /** Zähler, warum mögliche Karten verworfen wurden (für die Test-Anzeige). */
-    private class Rejects {
-        var angle = 0
-        var size = 0
-        var line = 0
-    }
-
-    /** Liest aus dem OCR-Ergebnis alle Karten-Indizes (Rang in der Kartenecke). */
-    private fun extractDetections(
-        text: Text,
-        imgH: Int,
-        raw: MutableList<OverlayView.Mark>?,
-        rej: Rejects,
-    ): List<Detection> {
-        val out = ArrayList<Detection>()
-        val maxH = imgH * 0.2f
-        for (block in text.textBlocks) {
-            for (line in block.lines) {
-                val els = line.elements
-                if (els.isEmpty()) continue
-                if (raw != null) {
-                    for (el in els) {
-                        val bb = el.boundingBox ?: continue
-                        // nur kurze Texte beschriften (mögliche Kartenecken), sonst nur Rahmen
-                        raw += OverlayView.Mark(
-                            Box(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat()),
-                            if (el.text.length <= 2) el.text else "",
-                            false,
-                        )
-                    }
-                }
-                // Zeilen mit normalem Text (z. B. "PAYS 3 TO 2") komplett ignorieren
-                val words = els.map { it.text }
-                val tokens = RankParser.parseLine(words, germanFaces)
-                if (tokens == null) {
-                    if (words.any { RankParser.parse(it, germanFaces) != null }) rej.line++
-                    continue
-                }
-                for ((i, el) in els.withIndex()) {
-                    val tok = tokens[i] ?: continue
-                    val bb = el.boundingBox ?: continue
-                    if (abs(el.angle) > MAX_ANGLE) { // nur aufrechte Ecke -> jede Karte nur 1x
-                        rej.angle++
-                        continue
-                    }
-                    val hgt = bb.height().toFloat()
-                    if (hgt < MIN_HEIGHT_PX || hgt > maxH) {
-                        rej.size++
-                        continue
-                    }
-                    // Bei "Q♥" nur den Rang-Teil als Box nehmen
-                    val right = if (tok.partial) minOf(bb.right.toFloat(), bb.left + hgt * 0.9f) else bb.right.toFloat()
-                    out += Detection(tok.rank, Box(bb.left.toFloat(), bb.top.toFloat(), right, bb.bottom.toFloat()))
-                }
-            }
+        val w = if (rot % 180 == 0) frame.width else frame.height
+        val h = if (rot % 180 == 0) frame.height else frame.width
+        val t0 = SystemClock.elapsedRealtime()
+        val tiles = Tiler.tiles(w, h, dealerZone * h, if (fineDetail) 3 else 2)
+        val pips = try {
+            det.detect(frame, rot, tiles)
+        } catch (e: Throwable) {
+            Log.e(TAG, "KI-Erkennung fehlgeschlagen", e)
+            emptyList()
         }
-        return DetectionFilter.suppressStacked(out)
+        frame.recycle()
+        val ms = SystemClock.elapsedRealtime() - t0
+        val cards = PipMerger.toCards(pips)
+        handler.post { onFrame(cards, pips, w, h, tiles.size, ms) }
     }
 
-    private fun onText(text: Text, imgW: Int, imgH: Int) {
+    /** Hauptthread: Karten verfolgen, zählen, Vorschläge und Anzeige aktualisieren. */
+    private fun onFrame(dets: List<Detection>, pips: List<Pip>, imgW: Int, imgH: Int, tileCount: Int, ms: Long) {
         if (isDestroyed || paused) return
         val now = SystemClock.elapsedRealtime()
-        val raw = if (showDebug) ArrayList<OverlayView.Mark>() else null
-        val rej = Rejects()
-        val dets = extractDetections(text, imgH, raw, rej)
         val events = tracker.update(dets, now)
 
         var changed = false
@@ -342,13 +305,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val raw = if (showDebug) pips.map { OverlayView.Mark(it.box, it.code, false) } else emptyList()
         val round = evaluateRound(imgW, imgH, now)
         renderAdvice(round)
-        drawOverlay(imgW, imgH, round, raw.orEmpty())
+        drawOverlay(imgW, imgH, round, raw)
         if (calibrating < 0) {
             statusText.text = if (showDebug) {
-                val textCount = text.textBlocks.sumOf { b -> b.lines.sumOf { it.elements.size } }
-                "${imgH}p · Text $textCount · Karten ${dets.size} · verworfen: Winkel ${rej.angle}, Grösse ${rej.size}, Zeile ${rej.line}"
+                "KI · ${imgH}p · $tileCount Ausschnitte · $ms ms · Karten ${dets.size}"
             } else {
                 "Karten im Bild: ${dets.size}"
             }
@@ -560,7 +523,7 @@ class MainActivity : AppCompatActivity() {
     private fun togglePause() {
         paused = !paused
         btnPause.text = if (paused) "Weiter" else "Pause"
-        statusText.text = if (paused) "Kamera-Zählung pausiert" else "Kamera aktiv"
+        statusText.text = if (paused) "Kamera-Zählung pausiert" else modelState
         if (paused) overlay.clear()
     }
 
@@ -603,17 +566,17 @@ class MainActivity : AppCompatActivity() {
             text = "Zug-Vorschlag mit ansagen"
             isChecked = speakAdvice
         }
-        val cbGerman = CheckBox(this).apply {
-            text = "Deutsche Kartenindizes (B = Bube, D = Dame)"
-            isChecked = germanFaces
+        val cbFine = CheckBox(this).apply {
+            text = "Feine Erkennung: kleine Karten (Stream), etwas langsamer"
+            isChecked = fineDetail
         }
         val cbDebug = CheckBox(this).apply {
-            text = "Gelesenen Text anzeigen (grau, zum Testen)"
+            text = "Erkannte Kartenecken anzeigen (grau, zum Testen)"
             isChecked = showDebug
         }
         box.addView(cbSpeech)
         box.addView(cbAdvice)
-        box.addView(cbGerman)
+        box.addView(cbFine)
         val cbHiRes = CheckBox(this).apply {
             text = "Hohe Auflösung (4K): erkennt kleine Karten, etwas langsamer"
             isChecked = hiRes
@@ -646,7 +609,7 @@ class MainActivity : AppCompatActivity() {
                 counter.decks = picker.value
                 speechOn = cbSpeech.isChecked
                 speakAdvice = cbAdvice.isChecked
-                germanFaces = cbGerman.isChecked
+                fineDetail = cbFine.isChecked
                 showDebug = cbDebug.isChecked
                 if (seatPicker.value != seats) seatPoints = emptyList()
                 seats = seatPicker.value
@@ -679,7 +642,7 @@ class MainActivity : AppCompatActivity() {
             .putString(KEY_COUNT, counter.serialize())
             .putBoolean(KEY_SPEECH, speechOn)
             .putBoolean(KEY_ADVICE, speakAdvice)
-            .putBoolean(KEY_GERMAN, germanFaces)
+            .putBoolean(KEY_FINE, fineDetail)
             .putBoolean(KEY_DEBUG, showDebug)
             .putInt(KEY_SEATS, seats)
             .putInt(KEY_MY_SEAT, mySeat)
@@ -693,7 +656,7 @@ class MainActivity : AppCompatActivity() {
         counter.restore(prefs.getString(KEY_COUNT, null))
         speechOn = prefs.getBoolean(KEY_SPEECH, true)
         speakAdvice = prefs.getBoolean(KEY_ADVICE, true)
-        germanFaces = prefs.getBoolean(KEY_GERMAN, false)
+        fineDetail = prefs.getBoolean(KEY_FINE, true)
         showDebug = prefs.getBoolean(KEY_DEBUG, true)
         seats = prefs.getInt(KEY_SEATS, 1).coerceIn(1, SeatMapper.MAX_SEATS)
         mySeat = prefs.getInt(KEY_MY_SEAT, 0).coerceIn(0, seats)
@@ -704,14 +667,12 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "BJZaehler"
-        private const val MAX_ANGLE = 70f // Karten im Halbkreis liegen schräg
-        private const val MIN_HEIGHT_PX = 6f
         private const val LIVE_MS = 2000L
         private const val ANNOUNCE_DELAY_MS = 1200L
         private const val KEY_COUNT = "count"
         private const val KEY_SPEECH = "speech"
         private const val KEY_ADVICE = "advice"
-        private const val KEY_GERMAN = "german"
+        private const val KEY_FINE = "fine"
         private const val KEY_DEBUG = "debug"
         private const val KEY_SEATS = "seats"
         private const val KEY_MY_SEAT = "my_seat"

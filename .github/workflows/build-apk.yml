@@ -21,6 +21,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: KI-Modell laden (Spielkarten-Erkennung)
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 -o app/src/main/assets/cards.onnx https://huggingface.co/sroot/lgd-cards-gen3/resolve/main/model.onnx
+          curl -fL --retry 3 -o app/src/main/assets/cards_classes.json https://huggingface.co/sroot/lgd-cards-gen3/resolve/main/model.classes.json
+          ls -la app/src/main/assets
+          echo "::notice title=Klassen::$(head -c 400 app/src/main/assets/cards_classes.json | tr -d '\n')"
+          pip install -q onnx
+          python3 -c "import onnx;m=onnx.load('app/src/main/assets/cards.onnx');f=lambda v:[(d.dim_value or d.dim_param) for d in v.type.tensor_type.shape.dim];print('::notice title=ONNX::in',[(i.name,f(i)) for i in m.graph.input],'out',[(o.name,f(o)) for o in m.graph.output],'opset',[o.version for o in m.opset_import])"
+
       - name: APK bauen
         run: |
           chmod +x gradlew

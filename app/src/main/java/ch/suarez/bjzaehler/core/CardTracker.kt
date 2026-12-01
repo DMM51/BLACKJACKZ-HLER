@@ -1,6 +1,5 @@
 package ch.suarez.bjzaehler.core
 
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -20,22 +19,6 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
 
 /** Eine erkannte Karten-Ecke in einem einzelnen Kamerabild. */
 data class Detection(val rank: Rank, val box: Box)
-
-object DetectionFilter {
-    /**
-     * Entfernt Erkennungen, die direkt unter einer anderen liegen.
-     * Unter dem Rang steht das Farbsymbol (♠ ♥ ♦ ♣), das die OCR manchmal
-     * als Zeichen (z. B. "4" oder "A") liest. Der obere Treffer ist der echte Rang.
-     */
-    fun suppressStacked(dets: List<Detection>): List<Detection> = dets.filter { d ->
-        dets.none { o ->
-            o !== d &&
-                abs(o.box.cx - d.box.cx) < 0.6f * max(o.box.h, d.box.h) &&
-                (d.box.cy - o.box.cy) > 0.3f * o.box.h &&
-                (d.box.cy - o.box.cy) < 1.7f * o.box.h
-        }
-    }
-}
 
 /** Eine physische Karte auf dem Tisch, über mehrere Kamerabilder verfolgt. */
 class Track internal constructor(val id: Long, box: Box, now: Long) {
@@ -88,6 +71,8 @@ sealed class TrackEvent {
 class CardTracker(
     var confirmHits: Int = 3,
     var matchFactor: Float = 1.3f,
+    /** Gleicher Rang darf weiter weg liegen (z. B. andere Ecke derselben Karte). */
+    var sameRankFactor: Float = 6f,
     var pendingTtlMs: Long = 900,
     var confirmedTtlMs: Long = 8000,
     var emptyResetMs: Long = 2500,
@@ -125,7 +110,8 @@ class CardTracker(
         for ((di, det) in dets.withIndex()) {
             for ((ti, tr) in tracks.withIndex()) {
                 val dist = hypot(det.box.cx - tr.box.cx, det.box.cy - tr.box.cy)
-                val tol = matchFactor * max(max(det.box.h, tr.box.h), 8f)
+                val base = max(max(det.box.h, tr.box.h), 8f)
+                val tol = (if (tr.majority().first == det.rank) sameRankFactor else matchFactor) * base
                 if (dist <= tol) cands += Cand(di, ti, dist)
             }
         }

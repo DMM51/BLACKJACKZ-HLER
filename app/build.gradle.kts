@@ -11,8 +11,12 @@ android {
         applicationId = "ch.suarez.bjzaehler"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "2.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     // Fester Debug-Schlüssel, damit neue Versionen über die alte installiert werden können
@@ -55,6 +59,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
 
-    // Texterkennung direkt auf dem Handy (offline, Modell ist in der App)
-    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // KI-Kartenerkennung offline auf dem Handy (Modell wird beim Build geladen)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }

@@ -5,7 +5,7 @@ Die Handykamera schaut auf den Tisch und erkennt die Karten (offline, direkt auf
 > Nur für Training und Heimspiele. In Casinos sind Geräte am Tisch verboten (in Nevada sogar strafbar), und Online-Casinos sperren Konten, die Zusatz-Software verwenden.
 
 ## Funktionen
-- Kartenerkennung über den Rang in der Kartenecke (Texterkennung mit ML Kit, ohne Internet)
+- **KI-Kartenerkennung** (YOLO-Modell, offline auf dem Handy): erkennt jede Karte mit Rang und Farbe, auch schräg liegende und kleine Karten (z. B. auf einem Stream)
 - Jede Karte wird nur **einmal** gezählt: Sie muss in mehreren Bildern an derselben Stelle erkannt werden, der Rang wird per Mehrheit bestimmt und bei Bedarf korrigiert
 - **Count** (Running Count), **True Count**, Restdecks, Einsatz-Empfehlung (TC − 1 Einheiten) und geschätzter Vorteil
 - **Sprachansage** auf Deutsch, z. B. „Count plus 3. True Count plus 1,5. Stehen.“
@@ -42,7 +42,7 @@ Die Handykamera schaut auf den Tisch und erkennt die Karten (offline, direkt auf
 | Zurück | Letzten Eintrag entfernen |
 | Neuer Shoe | Zählstand auf 0 (nach dem Mischen) |
 | Pause | Kamera zählt nicht mit |
-| Optionen | Decks (1–8), Sprachansage, Vorschlag ansagen, deutsche Indizes (B/D), Dealer-Zone |
+| Optionen | Decks (1–8), Plätze, Sprachansage, Vorschlag ansagen, feine Erkennung, Dealer-Zone |
 
 ### Mehrere Spieler
 Unter Optionen „Spielerplätze“ auf 2–7 stellen und „Plätze antippen“ wählen. Dann im Kamerabild nacheinander dort tippen, wo die Karten von Platz 1, 2, 3 … liegen. Jede Hand gehört zum nächstgelegenen Platz. Bei „Mein Platz“ deinen Platz wählen: Nur dieser Vorschlag wird angesagt.
@@ -53,12 +53,15 @@ Ist der Tisch etwa 2,5 Sekunden leer, beginnt automatisch eine neue Runde.
 Basic Strategy für 4–8 Decks: Dealer steht auf Soft 17, Verdoppeln nach Split erlaubt, keine Surrender-Option. Dazu kommen die **Illustrious 18**, zum Beispiel 16 gegen 10 stehen ab TC > 0 oder 12 gegen 3 stehen ab TC +2. Weicht der Vorschlag wegen des True Counts von der Basic Strategy ab, steht das dabei („Abweichung: TC …“).
 
 ## Grenzen dieser Testversion
-- Karten mit Indizes in **allen 4 Ecken** können doppelt gezählt werden. Am besten normale Karten mit 2 Indizes verwenden.
-- Spiegelungen, schlechtes Licht oder sehr kleine Karten im Bild verschlechtern die Erkennung.
-- Karten mit B/D/K-Indizes: unter Optionen „Deutsche Kartenindizes“ einschalten.
+- Sehr kleine Karten: mit dem Zoom-Regler näher heran und „Feine Erkennung“ eingeschaltet lassen.
+- Das Handy muss ruhig liegen, sonst können Karten doppelt gezählt werden.
 
 ## Projektaufbau
 - `core/` – reine Logik (Zähler, Karten-Tracking, Strategie), getestet
-- `MainActivity.kt` – Kamera, Texterkennung, Oberfläche
+- `CardDetector.kt` – KI-Kartenerkennung (ONNX Runtime)
+- `MainActivity.kt` – Kamera, Oberfläche
 - `OverlayView.kt` – Rahmen und Labels über dem Kamerabild
 - `Announcer.kt` – Sprachausgabe
+
+## KI-Modell
+Kartenerkennung: [sroot/lgd-cards-gen3](https://huggingface.co/sroot/lgd-cards-gen3) (YOLO11s, 52 Karten, Lizenz AGPL-3.0). Das Modell wird beim Bauen der APK automatisch heruntergeladen.
