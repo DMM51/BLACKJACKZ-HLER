@@ -1,8 +1,5 @@
 package ch.suarez.bjzaehler.core
 
-import kotlin.math.hypot
-import kotlin.math.max
-
 enum class Move(val de: String) {
     HIT("Ziehen"),
     STAND("Stehen"),
@@ -167,40 +164,5 @@ object Strategy {
             }
             else -> finish(Move.STAND)
         }
-    }
-}
-
-/** Karte auf dem Tisch mit Position (für die Gruppierung in Hände). */
-data class CardOnTable(val rank: Rank, val cx: Float, val cy: Float, val h: Float)
-
-/**
- * Gruppiert Spielerkarten in Hände: Karten, die nahe beieinander liegen
- * (überlappend, wie im Casino), gehören zur selben Hand. Sortiert von links nach rechts.
- */
-object HandGrouper {
-    fun group(cards: List<CardOnTable>, linkFactor: Float = 5.5f): List<List<CardOnTable>> {
-        val n = cards.size
-        val parent = IntArray(n) { it }
-        fun find(x: Int): Int {
-            var r = x
-            while (parent[r] != r) r = parent[r]
-            return r
-        }
-        for (i in 0 until n) {
-            for (j in i + 1 until n) {
-                val a = cards[i]
-                val b = cards[j]
-                if (hypot(a.cx - b.cx, a.cy - b.cy) <= linkFactor * max(a.h, b.h)) {
-                    val ri = find(i)
-                    val rj = find(j)
-                    if (ri != rj) parent[ri] = rj
-                }
-            }
-        }
-        return (0 until n)
-            .groupBy { find(it) }
-            .values
-            .map { idx -> idx.map { cards[it] } }
-            .sortedBy { hand -> hand.map { it.cx }.average() }
     }
 }

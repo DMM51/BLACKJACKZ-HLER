@@ -43,4 +43,12 @@ object Fmt {
         val num = if (a % 1.0 == 0.0) a.toInt().toString() else String.format(Locale.GERMAN, "%.1f", a)
         return if (r > 0) "plus $num" else "minus $num"
     }
+
+    /** "4,5 Decks", "1 Deck", "ein halbes Deck" */
+    fun spokenDecks(d: Double): String = when {
+        d <= 0.5 -> "ein halbes Deck"
+        d == 1.0 -> "1 Deck"
+        d % 1.0 == 0.0 -> "${d.toInt()} Decks"
+        else -> "${String.format(Locale.GERMAN, "%.1f", d)} Decks"
+    }
 }

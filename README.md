@@ -1,70 +1,71 @@
 # BJ Zähler – Blackjack-Kartenzähler (Android, Trainings-App)
 
-Die Handykamera schaut auf den Tisch und erkennt die Karten (offline, direkt auf dem Handy). Die App zählt nach **Hi-Lo** und sagt **Count** und **True Count** an. Dazu gibt sie **Zug-Vorschläge** nach Basic Strategy und den Illustrious-18-Abweichungen.
+Die Handykamera schaut schräg auf den Tisch, erkennt jede **ganze Karte** und zählt nach **Hi-Lo**. Die App zeigt Score (Running Count) und realen Score (True Count) an und sagt beides an. Für jeden Platz am halbrunden Tisch zeigt sie einen Zug-Vorschlag. Alles läuft offline auf dem Handy.
 
 > Nur für Training und Heimspiele. In Casinos sind Geräte am Tisch verboten (in Nevada sogar strafbar), und Online-Casinos sperren Konten, die Zusatz-Software verwenden.
 
+## Download
+**APK (immer die neueste Version):** https://github.com/DMM51/BLACKJACKZ-HLER/releases/latest/download/BJ-Zaehler.apk
+
+Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt Android, ob Installationen aus dieser Quelle erlaubt sind. Neue Versionen lassen sich über die alte installieren, der Zählstand bleibt erhalten.
+
 ## Funktionen
-- **KI-Kartenerkennung** (YOLO-Modell, offline auf dem Handy): erkennt jede Karte mit Rang und Farbe, auch schräg liegende; die Bildgrösse passt sich automatisch an die Kartengrösse an
-- Jede Karte wird nur **einmal** gezählt: Sie muss in mehreren Bildern an derselben Stelle erkannt werden, der Rang wird per Mehrheit bestimmt und bei Bedarf korrigiert
-- **Count** (Running Count), **True Count**, Restdecks, Einsatz-Empfehlung (TC − 1 Einheiten) und geschätzter Vorteil
-- **Automatischer Fokus** auf die erkannten Karten (Schärfe und Belichtung)
-- **Objektiv-Wahl**: Tele-Objektiv für echte Schärfe aus Distanz (Idee aus dem Projekt android-microscope)
-- **Sprachansage** auf Deutsch, z. B. „Count plus 3. True Count plus 1,5. Stehen.“
-- **Zug-Vorschlag** pro Hand: Ziehen, Stehen, Verdoppeln oder Splitten, dazu Versicherung ab TC +3
-- Manuelle Korrektur mit +1 / 0 / −1 / Zurück
-- Der Zählstand bleibt gespeichert, bis du „Neuer Shoe“ drückst
-
-## Installation
-
-### Weg A: Android Studio (PC oder Mac)
-1. Ordner entpacken und in Android Studio mit **Open** öffnen
-2. Warten, bis Gradle fertig synchronisiert ist (lädt beim ersten Mal das Nötige herunter)
-3. Handy per USB anschliessen (Entwickleroptionen → USB-Debugging an) und auf **Run ▶** tippen
-
-### Weg B: APK von GitHub bauen lassen (ohne PC-Setup)
-1. Projekt in ein GitHub-Repository hochladen
-2. Unter **Actions → „APK bauen“** läuft der Build automatisch
-3. Unter dem fertigen Lauf **BJ-Zaehler-APK** herunterladen, entpacken und `app-debug.apk` auf dem Handy installieren (Installation aus unbekannten Quellen erlauben)
+- **Ganzkarten-Erkennung:** Die App findet den Umriss jeder Karte (4 Ecken) und gleicht die Schräglage aus. Dann liest sie die Karte als Ganzes: Symbole zählen (2–10), ein grosses Symbol (Ass), Bild (Bube, Dame, König) oder Rückseite (verdeckt, wird erst nach dem Aufdecken gezählt).
+- **KI-Kontrolle:** Zusätzlich liest ein KI-Modell die Kartenecken. Beide Ergebnisse stimmen pro Karte ab. Weil die Ecken der ganzen Karte zugeordnet werden, zählt jede Karte genau einmal.
+- **Jede Karte nur einmal:** Eine Karte zählt erst, wenn sie mehrere Bilder lang sicher gelesen wurde. Eine kurz verdeckte (Hand darüber) oder leicht verschobene Karte wird nicht doppelt gezählt.
+- **Schräger Blick:** Ein Lagesensor misst die Neigung des Handys. Die App gleicht sie anhand der Karten selbst fein ab.
+- **Automatischer Fokus** auf die Karten (neue Karten zuerst), ohne Tippen.
+- **Score, realer Score, Restdecks, Einsatz-Empfehlung (TC − 1 Einheiten) und Vorteil**
+- **Halbrunder Tisch:** 1–7 Plätze. Jeder Platz bekommt einen eigenen Vorschlag: Ziehen, Stehen, Verdoppeln oder Splitten. Bei Ass des Dealers kommt dazu, ob sich eine Versicherung lohnt (TC ≥ +3). Abweichungen nach True Count (Illustrious 18) sind mit „TC“ markiert.
+- **Sprachansage:** Die App sagt nur den Stand und die Vorschläge an, z. B. „Score plus 3, real plus 1,5. Platz 2: Stehen.“
+- **Vorlesen zur Kontrolle (🔊 oder Zählstand antippen):** Die App liest alles vor, was auf dem Bildschirm steht. Dazu gehören die gelesenen Karten jedes Platzes, z. B. „Platz 1: König, Sechs, 16, Ziehen“.
+- **Korrektur:** Eine Karte im Bild antippen, dann den richtigen Rang wählen (oder „Keine Karte“). Mit ＋ trägst du eine verpasste Karte ein, mit ↶ nimmst du die letzte zurück.
 
 ## So stellst du es auf
-- **Handy fest montieren** (Halter oder Stativ), etwa 30–50 cm über dem Tisch. Wenn sich das Handy bewegt, können Karten doppelt gezählt werden.
-- Der Blick sollte von der Spielerseite kommen, sodass die Karten **aufrecht** im Bild liegen.
-- **Dealer-Karten oben** über der gestrichelten Linie, **Spieler-Karten unten**. Die Linie kannst du unter Optionen verschieben.
-- Karten einer Hand **überlappend** legen (wie im Casino), verschiedene Hände mit Abstand.
-- Gutes Licht hilft, bei Bedarf den Knopf **Licht** verwenden. Mit dem Schieberegler unten zoomst du.
+1. **Handy im Querformat** in einen Ständer, etwa 30–60 cm über der Tischkante, Kamera **schräg nach unten** auf den Tisch (mindestens etwa 30° steil).
+2. **Dunkles Tuch** (z. B. grüner Filz) als Unterlage. Auf hellen Tischen findet die App die weissen Karten nicht.
+3. Karten **nebeneinander mit kleinem Abstand** legen, nicht überlappend. Überlappende Karten haben keinen vollständigen Umriss und werden nicht gezählt. Sie bekommen dann keinen grünen Rahmen.
+4. In ⚙ die **Anzahl Plätze** wählen und angeben, wo das Handy steht (bei den Spielern oder beim Dealer).
+5. **Tisch einrichten** (in ⚙): Den Dealer-Punkt dorthin ziehen, wo der Dealer seine Karten hinlegt. Dann am Rand ziehen, bis der Halbkreis die Spielerplätze abdeckt.
+
+| Rahmen | Bedeutung |
+|---|---|
+| Grün | Karte gezählt |
+| Gelb | Karte wird noch geprüft |
+| Grau | verdeckte Karte (zählt nach dem Aufdecken) |
+
+Ist der Tisch etwa 2,5 Sekunden leer, beginnt eine neue Runde. Die App sagt dann die Einsatz-Empfehlung an.
 
 ## Bedienung
-| Element | Funktion |
+| Knopf | Funktion |
 |---|---|
-| Grüner Rahmen | Karte wurde gezählt |
-| Gelber Rahmen | Karte wird noch geprüft |
-| Auf Count/True Count tippen | Sofortige Ansage |
-| +1 / 0 / −1 | Karte von Hand zählen (falls die Kamera eine verpasst) |
-| Zurück | Letzten Eintrag entfernen |
-| Neuer Shoe | Zählstand auf 0 (nach dem Mischen) |
-| Pause | Kamera zählt nicht mit |
-| Optionen | Decks (1–8), Objektiv (Haupt/Tele/Weitwinkel), Plätze, Sprachansage, Vorschlag ansagen, Dealer-Zone |
-
-### Mehrere Spieler
-Unter Optionen „Spielerplätze“ auf 2–7 stellen und „Plätze antippen“ wählen. Dann im Kamerabild nacheinander dort tippen, wo die Karten von Platz 1, 2, 3 … liegen. Jede Hand gehört zum nächstgelegenen Platz. Bei „Mein Platz“ deinen Platz wählen: Nur dieser Vorschlag wird angesagt.
-
-Ist der Tisch etwa 2,5 Sekunden leer, beginnt automatisch eine neue Runde.
+| 🔊 | Alles vorlesen (Kontrolle) |
+| ↶ | Letzte Karte zurücknehmen |
+| ＋ | Karte von Hand eintragen |
+| ⏸ | Pause |
+| ⟲ | Neuer Shoe (nach dem Mischen) |
+| ⚙ | Decks, Plätze, Standort des Handys, Tisch einrichten, Ansagen, KI-Kontrolle, Objektiv |
+| 💡 | Licht |
 
 ## Strategie-Regeln
-Basic Strategy für 4–8 Decks: Dealer steht auf Soft 17, Verdoppeln nach Split erlaubt, keine Surrender-Option. Dazu kommen die **Illustrious 18**, zum Beispiel 16 gegen 10 stehen ab TC > 0 oder 12 gegen 3 stehen ab TC +2. Weicht der Vorschlag wegen des True Counts von der Basic Strategy ab, steht das dabei („Abweichung: TC …“).
+Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach Split ist erlaubt, Surrender gibt es nicht. Dazu kommen die Illustrious-18-Abweichungen, z. B. 16 gegen 10 stehen ab TC > 0 oder 12 gegen 3 stehen ab TC +2.
 
 ## Grenzen dieser Testversion
-- Gedacht für **echte Karten**. Abgefilmte Bildschirme (z. B. Live-Streams) erkennt die KI nicht zuverlässig.
-- Karten müssen zwischen den zwei feinen weissen Linien liegen (Erkennungsbereich). Kleine Karten: mit dem Zoom-Regler näher heran.
-- Das Handy muss ruhig liegen, sonst können Karten doppelt gezählt werden.
+- Getestet mit synthetischen Schrägansichten, nicht mit jedem echten Kartendeck. Ungewöhnliche Kartenbilder können anders gelesen werden. Dann hilft die KI-Kontrolle, die Korrektur per Antippen und das Vorlesen.
+- Sehr kleine Karten im Bild (weit weg) werden nicht sicher gelesen. Dann das Handy näher stellen oder zoomen.
+- Das Handy muss ruhig stehen.
 
 ## Projektaufbau
-- `core/` – reine Logik (Zähler, Karten-Tracking, Strategie), getestet
-- `CardDetector.kt` – KI-Kartenerkennung (ONNX Runtime)
-- `MainActivity.kt` – Kamera, Oberfläche
-- `OverlayView.kt` – Rahmen und Labels über dem Kamerabild
-- `Announcer.kt` – Sprachausgabe
+- `core/CardFinder.kt` – Ganzkarten-Erkennung (Umriss, Entzerrung, Lesen), ohne KI-Modell
+- `core/TableView.kt` – Schräglage: Bildpunkte → Tisch-Koordinaten, Feinabgleich der Neigung
+- `core/Fusion.kt` – Ganzkarte + KI-Eckenlesung zusammenführen
+- `core/TableTracker.kt` – Karten verfolgen, jede genau einmal zählen
+- `core/TableLayout.kt` – halbrunder Tisch mit Plätzen
+- `core/Round.kt`, `core/Strategy.kt` – Hände, Vorschläge
+- `core/Readout.kt` – Sätze für die Sprachausgabe
+- `CardDetector.kt` – KI-Kontrolle (ONNX Runtime)
+- `MainActivity.kt`, `OverlayView.kt`, `TiltSensor.kt`, `Announcer.kt` – Kamera, Anzeige, Sensor, Sprache
+- `app/src/test` – Tests (Kartenerkennung auf Testbildern, Zählen, Plätze, Strategie)
 
 ## KI-Modell
-Kartenerkennung: [sroot/lgd-cards-gen4](https://huggingface.co/sroot/lgd-cards-gen4) (YOLO11s, 52 Karten, Lizenz AGPL-3.0). Das Modell wird beim Bauen der APK automatisch heruntergeladen.
+Kontrolle der Kartenecken: [sroot/lgd-cards-gen4](https://huggingface.co/sroot/lgd-cards-gen4) (YOLO11s, Lizenz AGPL-3.0). Das Modell wird beim Bauen der APK automatisch heruntergeladen.

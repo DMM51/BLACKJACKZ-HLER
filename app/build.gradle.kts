@@ -11,8 +11,8 @@ android {
         applicationId = "ch.suarez.bjzaehler"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.3"
+        versionCode = 9
+        versionName = "3.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -59,6 +59,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
 
-    // KI-Kartenerkennung offline auf dem Handy (Modell wird beim Build geladen)
+    // KI-Kontrolle: liest die Kartenecken mit (Modell wird beim Build geladen)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+
+    testImplementation("junit:junit:4.13.2")
 }

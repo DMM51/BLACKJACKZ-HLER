@@ -32,6 +32,9 @@ class CardCounter(decks: Int = 6) {
 
     val trueCount: Double get() = runningCount / decksRemaining
 
+    /** Restdecks auf halbe Decks gerundet (so schätzt man sie am Tisch). */
+    val decksRemainingHalf: Double get() = max(0.5, kotlin.math.round(decksRemaining * 2.0) / 2.0)
+
     /** Empfohlene Einsatz-Einheiten: True Count (abgerundet) minus 1, mindestens 1. */
     val betUnits: Int get() = max(1, floor(trueCount).toInt() - 1)
 
@@ -56,6 +59,11 @@ class CardCounter(decks: Int = 6) {
     }
 
     fun undo(): CountEntry? = if (entries.isEmpty()) null else entries.removeAt(entries.lastIndex)
+
+    /** Eintrag entfernen (z. B. "war keine Karte"). */
+    fun remove(id: Long): Boolean = entries.removeAll { it.id == id }
+
+    fun last(): CountEntry? = entries.lastOrNull()
 
     fun resetShoe() {
         entries.clear()

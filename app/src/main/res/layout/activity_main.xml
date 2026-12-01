@@ -1,36 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Querformat: links das Kamerabild mit Tisch, rechts eine schmale Leiste mit Zählstand und Knöpfen -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
-    android:fitsSystemWindows="true"
-    android:orientation="vertical">
+    android:orientation="horizontal">
 
-    <!-- Kamerabild mit Overlay -->
     <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
         android:layout_weight="1">
 
         <androidx.camera.view.PreviewView
             android:id="@+id/previewView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no" />
 
         <ch.suarez.bjzaehler.OverlayView
             android:id="@+id/overlay"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:contentDescription="Tisch mit erkannten Karten. Karte antippen zum Korrigieren." />
 
         <TextView
             android:id="@+id/statusText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="top|start"
-            android:layout_margin="8dp"
+            android:layout_margin="6dp"
             android:background="@drawable/bg_chip"
             android:paddingHorizontal="10dp"
-            android:paddingVertical="4dp"
+            android:paddingVertical="3dp"
             android:text="Kamera startet …"
             android:textColor="@color/text"
             android:textSize="12sp" />
@@ -38,178 +39,169 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnTorch"
             style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:layout_gravity="top|end"
-            android:layout_margin="6dp"
-            android:text="Licht" />
+            android:layout_margin="4dp"
+            android:contentDescription="Licht"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            android:text="💡"
+            android:textSize="16sp" />
 
         <SeekBar
             android:id="@+id/zoomBar"
-            android:layout_width="match_parent"
+            android:layout_width="220dp"
             android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:layout_marginHorizontal="24dp"
-            android:layout_marginBottom="10dp"
+            android:layout_gravity="bottom|start"
+            android:layout_marginStart="4dp"
+            android:layout_marginBottom="4dp"
+            android:alpha="0.7"
+            android:contentDescription="Zoom"
             android:max="100" />
     </FrameLayout>
 
-    <!-- Zählstand (antippen = Ansage) -->
+    <!-- Seitenleiste -->
     <LinearLayout
-        android:id="@+id/countPanel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="8dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/bg_panel"
-        android:clickable="true"
-        android:focusable="true"
-        android:orientation="horizontal"
-        android:padding="8dp">
+        android:layout_width="176dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="6dp">
 
+        <!-- Zählstand (antippen = alles vorlesen) -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/countPanel"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
+            android:background="@drawable/bg_panel"
+            android:clickable="true"
+            android:contentDescription="Zählstand. Antippen zum Vorlesen."
+            android:focusable="true"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingVertical="4dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.1"
-                android:text="COUNT"
+                android:letterSpacing="0.12"
+                android:text="SCORE"
                 android:textColor="@color/muted"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/runningText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:includeFontPadding="false"
                 android:text="0"
                 android:textColor="@color/text"
-                android:textSize="44sp"
+                android:textSize="40sp"
                 android:textStyle="bold" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="match_parent"
-            android:background="@color/divider" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.1"
-                android:text="TRUE COUNT"
+                android:layout_marginTop="2dp"
+                android:letterSpacing="0.12"
+                android:text="REAL"
                 android:textColor="@color/muted"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/trueText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:includeFontPadding="false"
                 android:text="0,0"
                 android:textColor="@color/text"
-                android:textSize="44sp"
+                android:textSize="34sp"
                 android:textStyle="bold" />
         </LinearLayout>
-    </LinearLayout>
 
-    <TextView
-        android:id="@+id/infoText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:gravity="center"
-        android:paddingHorizontal="8dp"
-        android:textColor="@color/muted"
-        android:textSize="13sp" />
+        <!-- Restdecks / Einsatz / Vorteil -->
+        <GridLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:columnCount="2"
+            android:paddingHorizontal="4dp">
 
-    <!-- Zug-Vorschlag -->
-    <TextView
-        android:id="@+id/adviceText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="8dp"
-        android:layout_marginTop="6dp"
-        android:background="@drawable/bg_panel"
-        android:gravity="center"
-        android:maxLines="5"
-        android:minHeight="48dp"
-        android:padding="8dp"
-        android:textColor="@color/accent"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+            <TextView style="@style/InfoKey" android:text="Decks" />
 
-    <TextView
-        android:id="@+id/recentText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:ellipsize="start"
-        android:gravity="center"
-        android:paddingHorizontal="8dp"
-        android:singleLine="true"
-        android:textColor="@color/muted"
-        android:textSize="13sp" />
+            <TextView
+                android:id="@+id/decksText"
+                style="@style/InfoVal"
+                android:text="6" />
 
-    <!-- Manuelle Korrektur -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal"
-        android:paddingHorizontal="5dp">
+            <TextView style="@style/InfoKey" android:text="Einsatz" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnPlus"
-            style="@style/BJButton"
-            android:text="+1\n2–6" />
+            <TextView
+                android:id="@+id/betText"
+                style="@style/InfoVal"
+                android:text="1×" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnZero"
-            style="@style/BJButton"
-            android:text="0\n7–9" />
+            <TextView style="@style/InfoKey" android:text="Vorteil" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnMinus"
-            style="@style/BJButton"
-            android:text="−1\n10–A" />
+            <TextView
+                android:id="@+id/edgeText"
+                style="@style/InfoVal"
+                android:text="−0,5 %" />
+        </GridLayout>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnUndo"
-            style="@style/BJButton"
-            android:text="↶\nZurück" />
-    </LinearLayout>
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="6dp"
-        android:orientation="horizontal"
-        android:paddingHorizontal="5dp">
+        <!-- Knöpfe (Symbole, wenig Text) -->
+        <LinearLayout style="@style/BtnRow">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnShoe"
-            style="@style/BJButton"
-            android:text="Neuer\nShoe" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSpeak"
+                style="@style/BJButton"
+                android:contentDescription="Vorlesen"
+                android:text="🔊" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnPause"
-            style="@style/BJButton"
-            android:text="Pause" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUndo"
+                style="@style/BJButton"
+                android:contentDescription="Letzte Karte zurücknehmen"
+                android:text="↶" />
+        </LinearLayout>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSettings"
-            style="@style/BJButton"
-            android:text="⚙\nOptionen" />
+        <LinearLayout style="@style/BtnRow">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAdd"
+                style="@style/BJButton"
+                android:contentDescription="Karte von Hand eingeben"
+                android:text="＋" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPause"
+                style="@style/BJButton"
+                android:contentDescription="Pause"
+                android:text="⏸" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/BtnRow">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnShoe"
+                style="@style/BJButton"
+                android:contentDescription="Neuer Shoe"
+                android:text="⟲" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSettings"
+                style="@style/BJButton"
+                android:contentDescription="Einstellungen"
+                android:text="⚙" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

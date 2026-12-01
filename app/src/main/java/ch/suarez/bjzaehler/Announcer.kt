@@ -10,6 +10,7 @@ class Announcer(context: Context) : TextToSpeech.OnInitListener {
     private val tts = TextToSpeech(context.applicationContext, this)
     private var ready = false
     var enabled = true
+    private var n = 0
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
@@ -21,9 +22,16 @@ class Announcer(context: Context) : TextToSpeech.OnInitListener {
         ready = true
     }
 
-    fun speak(text: String) {
-        if (!ready || !enabled) return
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "bj")
+    /** @param interrupt true = laufende Ansage abbrechen (z. B. "Vorlesen" gedrückt) */
+    fun speak(text: String, interrupt: Boolean = false, force: Boolean = false) {
+        if (!ready || (!enabled && !force) || text.isBlank()) return
+        tts.speak(text, if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "bj${n++}")
+    }
+
+    val speaking: Boolean get() = ready && tts.isSpeaking
+
+    fun stop() {
+        if (ready) tts.stop()
     }
 
     fun shutdown() {
