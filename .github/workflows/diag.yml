@@ -1,0 +1,28 @@
+name: Modell-Test
+on:
+  push:
+    branches: [diag]
+    paths-ignore: ["out/**"]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Abhängigkeiten
+        run: |
+          pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -q ultralytics huggingface_hub
+      - name: Modelle testen
+        run: python diag.py
+      - name: Ergebnisse speichern
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add out
+          git commit -m "Modell-Test Ergebnisse" || true
+          git push
