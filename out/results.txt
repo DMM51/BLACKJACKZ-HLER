@@ -1,0 +1,61 @@
+## sroot/yolo11s-playing-cards-detector files=['.gitattributes', 'README.md', 'best.onnx', 'best.pt', 'data.yaml']
+yolo11s-playing-cards-detector s1_spieler.png imgsz=640 n=0 [] speed={'preprocess': 1.5274830000180373, 'inference': 119.67899200004695, 'postprocess': 0.6028600000149709}
+yolo11s-playing-cards-detector s1_spieler.png imgsz=1280 n=0 [] speed={'preprocess': 4.127278999987993, 'inference': 361.0500490000277, 'postprocess': 0.6077020000248012}
+yolo11s-playing-cards-detector s1_tisch.png imgsz=640 n=0 [] speed={'preprocess': 1.153888000033021, 'inference': 82.55211099998405, 'postprocess': 0.4317809999747624}
+yolo11s-playing-cards-detector s1_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 3.434733000005963, 'inference': 229.45998299996972, 'postprocess': 0.5456009999988964}
+yolo11s-playing-cards-detector s2_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.8552510000185976, 'inference': 65.36694500005069, 'postprocess': 0.40834500003938956}
+yolo11s-playing-cards-detector s2_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 2.2659500000372645, 'inference': 159.50948500000095, 'postprocess': 0.5258439999806797}
+yolo11s-playing-cards-detector s3_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.7954370000220479, 'inference': 44.65567900001588, 'postprocess': 0.39288399995029977}
+yolo11s-playing-cards-detector s3_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 2.3919120000073235, 'inference': 141.6684220000093, 'postprocess': 0.546140999972522}
+yolo11s-playing-cards-detector s4_mitte.png imgsz=640 n=0 [] speed={'preprocess': 0.7410960000129307, 'inference': 45.28807600001983, 'postprocess': 0.40862700001298435}
+yolo11s-playing-cards-detector s4_mitte.png imgsz=1280 n=0 [] speed={'preprocess': 2.340095000022302, 'inference': 142.94290399999454, 'postprocess': 0.5147310000097605}
+yolo11s-playing-cards-detector s4_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.7076539999957276, 'inference': 64.72459700000854, 'postprocess': 0.3637369999864859}
+yolo11s-playing-cards-detector s4_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 1.9584679999979926, 'inference': 142.8155840000045, 'postprocess': 0.47526999998126485}
+yolo11s-playing-cards-detector synth.png imgsz=640 n=0 [] speed={'preprocess': 1.2313419999827602, 'inference': 151.20705200001794, 'postprocess': 0.4562299999975039}
+yolo11s-playing-cards-detector synth.png imgsz=1280 n=0 [] speed={'preprocess': 7.551073999991331, 'inference': 558.8518900000281, 'postprocess': 0.6475929999965047}
+## sroot/lgd-cards-gen1 files=['.gitattributes', 'README.md', 'best.onnx', 'best.pt', 'data.yaml']
+lgd-cards-gen1 s1_spieler.png imgsz=640 n=0 [] speed={'preprocess': 1.1759910000250784, 'inference': 80.11748699999544, 'postprocess': 0.41896999999835316}
+lgd-cards-gen1 s1_spieler.png imgsz=1280 n=0 [] speed={'preprocess': 3.6732620000066163, 'inference': 305.17323499998383, 'postprocess': 0.4994519999854674}
+lgd-cards-gen1 s1_tisch.png imgsz=640 n=0 [] speed={'preprocess': 1.0976789999972425, 'inference': 60.05434899998363, 'postprocess': 0.319672999978593}
+lgd-cards-gen1 s1_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 3.2291100000065853, 'inference': 213.31692199998997, 'postprocess': 0.43982699997968666}
+lgd-cards-gen1 s2_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.8160500000258253, 'inference': 45.11733099997173, 'postprocess': 0.3423140000222702}
+lgd-cards-gen1 s2_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 2.265517000012096, 'inference': 140.58770299999424, 'postprocess': 0.4038299999820083}
+lgd-cards-gen1 s3_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.8359950000453864, 'inference': 43.89218400001482, 'postprocess': 0.3044179999847074}
+lgd-cards-gen1 s3_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 2.2296390000065003, 'inference': 140.7684060000065, 'postprocess': 0.4291140000418636}
+lgd-cards-gen1 s4_mitte.png imgsz=640 n=0 [] speed={'preprocess': 0.7005790000107481, 'inference': 44.10077300002513, 'postprocess': 0.31184499999881155}
+lgd-cards-gen1 s4_mitte.png imgsz=1280 n=0 [] speed={'preprocess': 2.0439580000015667, 'inference': 138.443843999994, 'postprocess': 0.41748899997173794}
+lgd-cards-gen1 s4_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.7167359999584733, 'inference': 39.276322000034725, 'postprocess': 0.40461599996888253}
+lgd-cards-gen1 s4_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 1.984079000010297, 'inference': 118.01298000000315, 'postprocess': 0.371578999988742}
+lgd-cards-gen1 synth.png imgsz=640 n=0 [] speed={'preprocess': 1.1968470000169873, 'inference': 119.43967999997085, 'postprocess': 0.39112399997520697}
+lgd-cards-gen1 synth.png imgsz=1280 n=0 [] speed={'preprocess': 6.433143999970525, 'inference': 530.7453650000298, 'postprocess': 0.6431189999602793}
+## sroot/lgd-cards-gen2 files=['.gitattributes', 'README.md', 'metrics.json', 'model.classes.json', 'model.onnx']
+## sroot/lgd-cards-gen4 files=['.gitattributes', 'README.md', 'best.pt', 'metrics.json', 'model.classes.json', 'model.onnx']
+lgd-cards-gen4 s1_spieler.png imgsz=640 n=0 [] speed={'preprocess': 1.1148819999675652, 'inference': 85.8031959999721, 'postprocess': 0.3515709999533101}
+lgd-cards-gen4 s1_spieler.png imgsz=1280 n=0 [] speed={'preprocess': 3.7315190000413168, 'inference': 311.99808599996004, 'postprocess': 0.619100999983857}
+lgd-cards-gen4 s1_tisch.png imgsz=640 n=0 [] speed={'preprocess': 1.116332999970382, 'inference': 60.440129000028264, 'postprocess': 0.33411300000807387}
+lgd-cards-gen4 s1_tisch.png imgsz=1280 n=1 [('9D', 0.18)] speed={'preprocess': 3.352572999972381, 'inference': 202.59275800003707, 'postprocess': 0.9295719999613539}
+lgd-cards-gen4 s2_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.7401590000313263, 'inference': 43.63662100001875, 'postprocess': 0.33965700004046084}
+lgd-cards-gen4 s2_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 2.1948579999957474, 'inference': 136.65451499997516, 'postprocess': 0.42572899997139757}
+lgd-cards-gen4 s3_tisch.png imgsz=640 n=2 [('7C', 0.34), ('9C', 0.13)] speed={'preprocess': 0.8152019999556614, 'inference': 42.59762399999545, 'postprocess': 0.5422860000408036}
+lgd-cards-gen4 s3_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 2.2102099999870006, 'inference': 139.6613489999936, 'postprocess': 0.45683799999096664}
+lgd-cards-gen4 s4_mitte.png imgsz=640 n=0 [] speed={'preprocess': 0.7156450000138648, 'inference': 43.35431099997322, 'postprocess': 0.3103210000290346}
+lgd-cards-gen4 s4_mitte.png imgsz=1280 n=0 [] speed={'preprocess': 1.9387489999758145, 'inference': 140.47134499998037, 'postprocess': 0.4410960000313935}
+lgd-cards-gen4 s4_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.6916190000083589, 'inference': 37.73016300004883, 'postprocess': 0.3359589999831769}
+lgd-cards-gen4 s4_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 1.9449929999950655, 'inference': 116.78012800001625, 'postprocess': 0.39635399997450804}
+lgd-cards-gen4 synth.png imgsz=640 n=0 [] speed={'preprocess': 1.2395029999652252, 'inference': 121.5513939999937, 'postprocess': 0.3825489999940146}
+lgd-cards-gen4 synth.png imgsz=1280 n=0 [] speed={'preprocess': 6.51920100000325, 'inference': 525.5680660000053, 'postprocess': 0.7112350000397782}
+## koolguy06/playing-cards files=['.gitattributes', 'README.md', 'playing-cards.pt']
+playing-cards s1_spieler.png imgsz=640 n=0 [] speed={'preprocess': 1.3863610000157678, 'inference': 490.4771660000051, 'postprocess': 0.4695949999700133}
+playing-cards s1_spieler.png imgsz=1280 n=0 [] speed={'preprocess': 4.100549999975556, 'inference': 1771.4353559999836, 'postprocess': 0.6371530000137682}
+playing-cards s1_tisch.png imgsz=640 n=0 [] speed={'preprocess': 1.1191340000209493, 'inference': 332.21176299997524, 'postprocess': 0.43929200001002755}
+playing-cards s1_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 3.3693560000074285, 'inference': 1242.0187039999746, 'postprocess': 0.4980699999919125}
+playing-cards s2_tisch.png imgsz=640 n=2 [('6C', 0.34), ('6C', 0.21)] speed={'preprocess': 0.8227310000279431, 'inference': 238.57656499995983, 'postprocess': 0.5390719999809335}
+playing-cards s2_tisch.png imgsz=1280 n=1 [('2S', 0.2)] speed={'preprocess': 2.4357890000032967, 'inference': 829.8681760000477, 'postprocess': 0.7932040000468987}
+playing-cards s3_tisch.png imgsz=640 n=4 [('2C', 0.35), ('7S', 0.31), ('9C', 0.21), ('2C', 0.18)] speed={'preprocess': 0.8488819999570296, 'inference': 227.31187499999805, 'postprocess': 0.6828940000218608}
+playing-cards s3_tisch.png imgsz=1280 n=2 [('2C', 0.37), ('2C', 0.22)] speed={'preprocess': 2.4030440000046838, 'inference': 821.0799920000227, 'postprocess': 0.8075139999732528}
+playing-cards s4_mitte.png imgsz=640 n=0 [] speed={'preprocess': 0.7510519999982535, 'inference': 224.5452440000122, 'postprocess': 0.38186299997278184}
+playing-cards s4_mitte.png imgsz=1280 n=0 [] speed={'preprocess': 2.3692160000337026, 'inference': 815.8595460000129, 'postprocess': 0.5405080000286944}
+playing-cards s4_tisch.png imgsz=640 n=0 [] speed={'preprocess': 0.7397389999823645, 'inference': 208.6211529999673, 'postprocess': 0.39481499999283187}
+playing-cards s4_tisch.png imgsz=1280 n=0 [] speed={'preprocess': 2.038259000016751, 'inference': 698.1827800000246, 'postprocess': 0.4787660000147298}
+playing-cards synth.png imgsz=640 n=0 [] speed={'preprocess': 1.3265599999954247, 'inference': 701.9583459999694, 'postprocess': 0.4969050000340758}
+playing-cards synth.png imgsz=1280 n=0 [] speed={'preprocess': 6.890252000005148, 'inference': 2721.382220999999, 'postprocess': 0.576383000009173}
