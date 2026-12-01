@@ -30,60 +30,68 @@ class CardDetector private constructor(
     private val env: OrtEnvironment,
     private val session: OrtSession,
     private val inputName: String,
-    private val size: Int,
+    /** Feste Eingabegrösse des Modells, oder 0 wenn Breite/Höhe frei wählbar sind. */
+    private val fixedSize: Int,
     private val classes: List<String>,
 ) {
-    private val input = FloatArray(3 * size * size)
-    private val pixels = IntArray(size * size)
+    private var input = FloatArray(0)
+    private var pixels = IntArray(0)
     private val ranks: List<Rank?> = classes.map { CardCode.rankOf(it) }
 
     /**
-     * Erkennt Karten in einem Kamerabild.
+     * Erkennt Karten in einem Bereich des Kamerabilds (ein einziger KI-Durchgang).
      * @param frame ungedrehtes Kamerabild, @param rot nötige Drehung bis aufrecht,
-     * @param tiles Ausschnitte in aufrechten Bildkoordinaten
+     * @param region Bereich in aufrechten Bildkoordinaten, @param targetW Eingabebreite fürs Modell
      */
-    fun detect(frame: Bitmap, rot: Int, tiles: List<Tile>, conf: Float = CONF): List<Pip> {
+    fun detect(frame: Bitmap, rot: Int, region: Tile, targetW: Int, conf: Float = CONF): List<Pip> {
+        val (inW, inH, s) = if (fixedSize > 0) {
+            Triple(fixedSize, fixedSize, fixedSize.toFloat() / max(region.w, region.h))
+        } else {
+            Tiler.inputSize(region, targetW, targetW * 2)
+        }
+        val plane = inW * inH
+        if (input.size != 3 * plane) {
+            input = FloatArray(3 * plane)
+            pixels = IntArray(plane)
+        }
+
+        val r = Tiler.sourceRect(region, rot, frame.width, frame.height)
+        val m = Matrix().apply {
+            postRotate(rot.toFloat())
+            postScale(s, s)
+        }
+        val tb = Bitmap.createBitmap(frame, r[0], r[1], r[2], r[3], m, true)
+        val tw = min(tb.width, inW)
+        val th = min(tb.height, inH)
+        tb.getPixels(pixels, 0, inW, 0, 0, tw, th)
+        if (tb !== frame) tb.recycle()
+
+        // Bild oben links, Rest grau (wie beim Training)
+        Arrays.fill(input, PAD)
+        for (y in 0 until th) {
+            val row = y * inW
+            for (x in 0 until tw) {
+                val i = row + x
+                val p = pixels[i]
+                input[i] = ((p shr 16) and 0xFF) / 255f
+                input[plane + i] = ((p shr 8) and 0xFF) / 255f
+                input[2 * plane + i] = (p and 0xFF) / 255f
+            }
+        }
+
         val all = ArrayList<Pip>()
-        val plane = size * size
-        for (t in tiles) {
-            val s = size.toFloat() / max(t.w, t.h)
-            val r = Tiler.sourceRect(t, rot, frame.width, frame.height)
-            val m = Matrix().apply {
-                postRotate(rot.toFloat())
-                postScale(s, s)
-            }
-            val tb = Bitmap.createBitmap(frame, r[0], r[1], r[2], r[3], m, true)
-            val tw = min(tb.width, size)
-            val th = min(tb.height, size)
-            tb.getPixels(pixels, 0, size, 0, 0, tw, th)
-            if (tb !== frame) tb.recycle()
-
-            // Bild oben links ins 640er-Quadrat, Rest grau (wie beim Training)
-            Arrays.fill(input, PAD)
-            for (y in 0 until th) {
-                val row = y * size
-                for (x in 0 until tw) {
-                    val i = row + x
-                    val p = pixels[i]
-                    input[i] = ((p shr 16) and 0xFF) / 255f
-                    input[plane + i] = ((p shr 8) and 0xFF) / 255f
-                    input[2 * plane + i] = (p and 0xFF) / 255f
-                }
-            }
-
-            OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, size.toLong(), size.toLong())).use { tensor ->
-                session.run(mapOf(inputName to tensor)).use { res ->
-                    @Suppress("UNCHECKED_CAST")
-                    val out = (res.get(0).value as Array<Array<FloatArray>>)[0]
-                    decode(out, conf, t, s, all)
-                }
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, inH.toLong(), inW.toLong())).use { tensor ->
+            session.run(mapOf(inputName to tensor)).use { res ->
+                @Suppress("UNCHECKED_CAST")
+                val out = (res.get(0).value as Array<Array<FloatArray>>)[0]
+                decode(out, conf, region, s, max(inW, inH), all)
             }
         }
         return Nms.classAware(all)
     }
 
     /** YOLO-Ausgabe [4 + Klassen][Anker] (oder transponiert) in Treffer umrechnen. */
-    private fun decode(o: Array<FloatArray>, conf: Float, t: Tile, s: Float, out: MutableList<Pip>) {
+    private fun decode(o: Array<FloatArray>, conf: Float, t: Tile, s: Float, size: Int, out: MutableList<Pip>) {
         val nc = classes.size
         val channelsFirst = o.size == 4 + nc
         val n = if (channelsFirst) o[0].size else o.size
@@ -133,8 +141,9 @@ class CardDetector private constructor(
             val session = env.createSession(model, opts)
             val inputName = session.inputNames.first()
             val shape = (session.inputInfo[inputName]?.info as? TensorInfo)?.shape
-            val size = shape?.getOrNull(2)?.takeIf { it > 0 }?.toInt() ?: 640
-            CardDetector(env, session, inputName, size, classes)
+            val fixed = shape?.getOrNull(2)?.takeIf { it > 0 }?.toInt() ?: 0
+            Log.i(TAG, "Modell geladen, Eingabe ${shape?.toList()}, ${classes.size} Klassen")
+            CardDetector(env, session, inputName, fixed, classes)
         } catch (e: Throwable) {
             Log.e(TAG, "KI-Modell konnte nicht geladen werden", e)
             null

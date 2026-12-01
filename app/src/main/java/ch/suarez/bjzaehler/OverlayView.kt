@@ -121,6 +121,21 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         return ((x - dx) / scale) to ((y - dy) / scale)
     }
 
+    private var bandTop = -1f
+    private var bandBottom = -1f
+    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = Color.argb(110, 255, 255, 255)
+    }
+
+    /** Erkennungsbereich (oben/unten, Anteil der Bildhöhe) als dünne Linien anzeigen. */
+    fun setBand(top: Float, bottom: Float) {
+        bandTop = top
+        bandBottom = bottom
+        invalidate()
+    }
+
     fun clear() {
         marks = emptyList()
         labels = emptyList()
@@ -133,6 +148,12 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         val (scale, dx, dy) = mapping() ?: return
         fun mx(x: Float) = x * scale + dx
         fun my(y: Float) = y * scale + dy
+
+        // Erkennungsbereich
+        if (bandTop >= 0f) {
+            canvas.drawLine(0f, my(bandTop * imgH), width.toFloat(), my(bandTop * imgH), bandPaint)
+            canvas.drawLine(0f, my(bandBottom * imgH), width.toFloat(), my(bandBottom * imgH), bandPaint)
+        }
 
         // Dealer-Zone
         val zy = my(dealerZone * imgH)

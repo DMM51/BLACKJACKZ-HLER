@@ -45,7 +45,9 @@ import ch.suarez.bjzaehler.core.SeatPoint
 import ch.suarez.bjzaehler.core.Strategy
 import ch.suarez.bjzaehler.core.Pip
 import ch.suarez.bjzaehler.core.PipMerger
+import ch.suarez.bjzaehler.core.Tile
 import ch.suarez.bjzaehler.core.Tiler
+import ch.suarez.bjzaehler.core.ScaleController
 import ch.suarez.bjzaehler.core.TrackEvent
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -82,13 +84,11 @@ class MainActivity : AppCompatActivity() {
     private var speakAdvice = true
     private var showDebug = true // erkannte Kartenecken anzeigen (zum Testen)
 
-    @Volatile
-    private var fineDetail = true // mehr Ausschnitte: kleine Karten, langsamer
+    private val scaler = ScaleController() // nur im Analyse-Thread benutzt
     private var seats = 1 // Anzahl Spielerplätze am Tisch
     private var mySeat = 0 // 0 = alle ansagen, sonst eigener Platz (1-basiert)
     private var seatPoints: List<SeatPoint> = emptyList() // Position jedes Platzes (normalisiert)
     private var calibrating = -1 // >= 0: als Nächstes wird dieser Platz angetippt
-    private var hiRes = true // Analyse in 4K (genauer, langsamer)
     @Volatile
     private var dealerZone = 0.40f // oberer Bildanteil = Dealer
 
@@ -226,8 +226,8 @@ class MainActivity : AppCompatActivity() {
                         .setAspectRatioStrategy(ratio)
                         .setResolutionStrategy(
                             ResolutionStrategy(
-                                // 4K: kleine Kartenecken (z. B. auf einem Bildschirm) werden lesbar
-                                if (hiRes) Size(3840, 2160) else Size(1920, 1080),
+                                Size(1920, 1080), // Full HD reicht für die KI und ist schnell
+
                                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
                             ),
                         )
@@ -270,9 +270,10 @@ class MainActivity : AppCompatActivity() {
         val w = if (rot % 180 == 0) frame.width else frame.height
         val h = if (rot % 180 == 0) frame.height else frame.width
         val t0 = SystemClock.elapsedRealtime()
-        val tiles = Tiler.tiles(w, h, dealerZone * h, if (fineDetail) 3 else 2)
+        val band = Tiler.band(w, h, dealerZone * h)
+        val inW = scaler.width
         val pips = try {
-            det.detect(frame, rot, tiles)
+            det.detect(frame, rot, band, inW)
         } catch (e: Throwable) {
             Log.e(TAG, "KI-Erkennung fehlgeschlagen", e)
             emptyList()
@@ -280,11 +281,14 @@ class MainActivity : AppCompatActivity() {
         frame.recycle()
         val ms = SystemClock.elapsedRealtime() - t0
         val cards = PipMerger.toCards(pips)
-        handler.post { onFrame(cards, pips, w, h, tiles.size, ms) }
+        // Eingabegrösse für das nächste Bild an die Kartengrösse anpassen
+        val s = Tiler.inputSize(band, inW, inW * 2).third
+        scaler.update(pips.map { it.box.h * s })
+        handler.post { onFrame(cards, pips, w, h, band, ms, inW) }
     }
 
     /** Hauptthread: Karten verfolgen, zählen, Vorschläge und Anzeige aktualisieren. */
-    private fun onFrame(dets: List<Detection>, pips: List<Pip>, imgW: Int, imgH: Int, tileCount: Int, ms: Long) {
+    private fun onFrame(dets: List<Detection>, pips: List<Pip>, imgW: Int, imgH: Int, band: Tile, ms: Long, inW: Int) {
         if (isDestroyed || paused) return
         val now = SystemClock.elapsedRealtime()
         val events = tracker.update(dets, now)
@@ -309,9 +313,10 @@ class MainActivity : AppCompatActivity() {
         val round = evaluateRound(imgW, imgH, now)
         renderAdvice(round)
         drawOverlay(imgW, imgH, round, raw)
+        overlay.setBand(band.y.toFloat() / imgH, (band.y + band.h).toFloat() / imgH)
         if (calibrating < 0) {
             statusText.text = if (showDebug) {
-                "KI · ${imgH}p · $tileCount Ausschnitte · $ms ms · Karten ${dets.size}"
+                "KI · $inW px · $ms ms · Karten ${dets.size}"
             } else {
                 "Karten im Bild: ${dets.size}"
             }
@@ -336,7 +341,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun evaluateRound(imgW: Int, imgH: Int, now: Long): RoundView {
         val zoneY = dealerZone * imgH
-        val live = tracker.allTracks.filter { it.confirmed && now - it.lastSeen < LIVE_MS }
+        val liveMs = maxOf(LIVE_MS, tracker.frameInterval * 3)
+        val live = tracker.allTracks.filter { it.confirmed && now - it.lastSeen < liveMs }
         val dealer = live.filter { it.box.cy < zoneY }.sortedBy { it.confirmedAt }
         val up = dealer.firstOrNull()
         val upRank = up?.countedRank
@@ -566,23 +572,13 @@ class MainActivity : AppCompatActivity() {
             text = "Zug-Vorschlag mit ansagen"
             isChecked = speakAdvice
         }
-        val cbFine = CheckBox(this).apply {
-            text = "Feine Erkennung: kleine Karten (Stream), etwas langsamer"
-            isChecked = fineDetail
-        }
         val cbDebug = CheckBox(this).apply {
             text = "Erkannte Kartenecken anzeigen (grau, zum Testen)"
             isChecked = showDebug
         }
         box.addView(cbSpeech)
         box.addView(cbAdvice)
-        box.addView(cbFine)
-        val cbHiRes = CheckBox(this).apply {
-            text = "Hohe Auflösung (4K): erkennt kleine Karten, etwas langsamer"
-            isChecked = hiRes
-        }
         box.addView(cbDebug)
-        box.addView(cbHiRes)
 
         val zoneLabel = TextView(this)
         fun zoneText(p: Int) = "Dealer-Zone (oberer Bildteil): ${p + 20} %"
@@ -609,14 +605,10 @@ class MainActivity : AppCompatActivity() {
                 counter.decks = picker.value
                 speechOn = cbSpeech.isChecked
                 speakAdvice = cbAdvice.isChecked
-                fineDetail = cbFine.isChecked
                 showDebug = cbDebug.isChecked
                 if (seatPicker.value != seats) seatPoints = emptyList()
                 seats = seatPicker.value
                 mySeat = if (myPicker.value > seats) 0 else myPicker.value
-                val resChanged = cbHiRes.isChecked != hiRes
-                hiRes = cbHiRes.isChecked
-                if (resChanged) startCamera()
                 dealerZone = (zoneBar.progress + 20) / 100f
                 announcer.enabled = speechOn
                 saveState()
@@ -642,12 +634,10 @@ class MainActivity : AppCompatActivity() {
             .putString(KEY_COUNT, counter.serialize())
             .putBoolean(KEY_SPEECH, speechOn)
             .putBoolean(KEY_ADVICE, speakAdvice)
-            .putBoolean(KEY_FINE, fineDetail)
             .putBoolean(KEY_DEBUG, showDebug)
             .putInt(KEY_SEATS, seats)
             .putInt(KEY_MY_SEAT, mySeat)
             .putString(KEY_SEAT_POINTS, SeatMapper.serialize(seatPoints))
-            .putBoolean(KEY_HIRES, hiRes)
             .putFloat(KEY_ZONE, dealerZone)
             .apply()
     }
@@ -656,12 +646,10 @@ class MainActivity : AppCompatActivity() {
         counter.restore(prefs.getString(KEY_COUNT, null))
         speechOn = prefs.getBoolean(KEY_SPEECH, true)
         speakAdvice = prefs.getBoolean(KEY_ADVICE, true)
-        fineDetail = prefs.getBoolean(KEY_FINE, true)
         showDebug = prefs.getBoolean(KEY_DEBUG, true)
         seats = prefs.getInt(KEY_SEATS, 1).coerceIn(1, SeatMapper.MAX_SEATS)
         mySeat = prefs.getInt(KEY_MY_SEAT, 0).coerceIn(0, seats)
         seatPoints = SeatMapper.parse(prefs.getString(KEY_SEAT_POINTS, null))
-        hiRes = prefs.getBoolean(KEY_HIRES, true)
         dealerZone = prefs.getFloat(KEY_ZONE, 0.40f)
     }
 
@@ -672,12 +660,10 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_COUNT = "count"
         private const val KEY_SPEECH = "speech"
         private const val KEY_ADVICE = "advice"
-        private const val KEY_FINE = "fine"
         private const val KEY_DEBUG = "debug"
         private const val KEY_SEATS = "seats"
         private const val KEY_MY_SEAT = "my_seat"
         private const val KEY_SEAT_POINTS = "seat_points"
-        private const val KEY_HIRES = "hires"
         private const val KEY_ZONE = "zone"
     }
 }

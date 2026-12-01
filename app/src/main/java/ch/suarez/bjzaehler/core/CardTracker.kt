@@ -69,7 +69,7 @@ sealed class TrackEvent {
  * - Ist der Tisch [emptyResetMs] lang leer, beginnt eine neue Runde (Positionen werden vergessen).
  */
 class CardTracker(
-    var confirmHits: Int = 3,
+    var confirmHits: Int = 2,
     var matchFactor: Float = 1.3f,
     /** Gleicher Rang darf weiter weg liegen (z. B. andere Ecke derselben Karte). */
     var sameRankFactor: Float = 6f,
@@ -81,6 +81,15 @@ class CardTracker(
     private val tracks = ArrayList<Track>()
     private var nextId = 1L
     private var lastNonEmpty = 0L
+    private var lastUpdate = 0L
+
+    /** Geglätteter Abstand zwischen zwei ausgewerteten Bildern (ms). Zeiten passen sich daran an. */
+    var frameInterval = 0L
+        private set
+
+    private fun pendingTtl() = max(pendingTtlMs, frameInterval * 5 / 2)
+    private fun confirmedTtl() = max(confirmedTtlMs, frameInterval * 4)
+    private fun emptyReset() = max(emptyResetMs, frameInterval * 3)
 
     val allTracks: List<Track> get() = tracks
 
@@ -91,9 +100,14 @@ class CardTracker(
 
     fun update(dets: List<Detection>, now: Long): List<TrackEvent> {
         val events = ArrayList<TrackEvent>()
+        if (lastUpdate > 0) {
+            val dt = now - lastUpdate
+            frameInterval = if (frameInterval == 0L) dt else (frameInterval * 3 + dt) / 4
+        }
+        lastUpdate = now
 
         if (dets.isEmpty()) {
-            if (tracks.isNotEmpty() && lastNonEmpty > 0 && now - lastNonEmpty >= emptyResetMs) {
+            if (tracks.isNotEmpty() && lastNonEmpty > 0 && now - lastNonEmpty >= emptyReset()) {
                 val hadConfirmed = tracks.any { it.confirmed }
                 tracks.clear()
                 if (hadConfirmed) events += TrackEvent.TableCleared
@@ -157,6 +171,6 @@ class CardTracker(
     }
 
     private fun prune(now: Long) {
-        tracks.removeAll { now - it.lastSeen > if (it.confirmed) confirmedTtlMs else pendingTtlMs }
+        tracks.removeAll { now - it.lastSeen > if (it.confirmed) confirmedTtl() else pendingTtl() }
     }
 }

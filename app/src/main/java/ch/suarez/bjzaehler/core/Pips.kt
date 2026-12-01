@@ -1,7 +1,6 @@
 package ch.suarez.bjzaehler.core
 
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -100,25 +99,25 @@ data class Tile(val x: Int, val y: Int, val w: Int, val h: Int)
 
 object Tiler {
     /**
-     * Ausschnitte für die Erkennung: das ganze Bild (für grosse, nahe Karten)
-     * plus ein Raster um die Dealer-Linie herum (für kleine Karten, z. B. Stream).
-     * @param cols 0 = nur Gesamtbild, sonst Anzahl Spalten im Raster
+     * Erkennungsbereich: ein Band über die ganze Breite rund um die Dealer-Linie
+     * (oben Dealer-Karten, unten Spieler-Karten). So braucht es nur EINEN KI-Durchgang.
      */
-    fun tiles(imgW: Int, imgH: Int, zoneY: Float, cols: Int): List<Tile> {
-        val list = arrayListOf(Tile(0, 0, imgW, imgH))
-        if (cols <= 0) return list
-        val t = min(if (cols == 1) imgW else (imgW / (cols * 0.83f)).toInt(), imgH)
-        val bandTop = (zoneY - 0.10f * imgH).toInt().coerceIn(0, max(0, imgH - t))
-        val bandBottom = (zoneY + 0.25f * imgH).toInt().coerceIn(min(imgH, bandTop + t), imgH)
-        val rows = max(1, ceil((bandBottom - bandTop - t) / (0.8f * t)).toInt() + 1)
-        for (r in 0 until rows) {
-            val y = if (rows == 1) bandTop else bandTop + (bandBottom - bandTop - t) * r / (rows - 1)
-            for (c in 0 until cols) {
-                val x = if (cols == 1) 0 else (imgW - t) * c / (cols - 1)
-                list += Tile(x, y, t, t)
-            }
-        }
-        return list
+    fun band(imgW: Int, imgH: Int, zoneY: Float): Tile {
+        val top = (zoneY - 0.25f * imgH).toInt().coerceIn(0, imgH - 1)
+        val bottom = (zoneY + 0.35f * imgH).toInt().coerceIn(top + 1, imgH)
+        return Tile(0, top, imgW, bottom - top)
+    }
+
+    /**
+     * Eingabegrösse fürs Modell: Breite [targetW], Seitenverhältnis bleibt,
+     * beides auf Vielfache von 32 gerundet (YOLO). Höhe höchstens [maxH].
+     * @return Breite, Höhe, Massstab
+     */
+    fun inputSize(t: Tile, targetW: Int, maxH: Int): Triple<Int, Int, Float> {
+        val s = min(targetW.toFloat() / t.w, maxH.toFloat() / t.h)
+        val w = ((t.w * s + 31).toInt() / 32) * 32
+        val h = ((t.h * s + 31).toInt() / 32) * 32
+        return Triple(max(32, w), max(32, h), s)
     }
 
     /**
@@ -131,5 +130,41 @@ object Tiler {
         180 -> intArrayOf(bw - t.x - t.w, bh - t.y - t.h, t.w, t.h)
         270 -> intArrayOf(bw - t.y - t.h, t.x, t.h, t.w)
         else -> intArrayOf(t.x, t.y, t.w, t.h)
+    }
+}
+
+/**
+ * Passt die Eingabegrösse fürs KI-Modell automatisch an die Kartengrösse an.
+ * Das Modell erkennt am besten, wenn ein Karten-Index etwa 30–60 Pixel hoch ist.
+ * Werden keine Karten gefunden, werden der Reihe nach andere Grössen probiert.
+ */
+class ScaleController(private val steps: IntArray = intArrayOf(640, 960, 1280, 480)) {
+    var width = steps[0]
+        private set
+    private var misses = 0
+
+    /** @param pipHeights Höhen der erkannten Indizes in Pixeln der Modell-Eingabe */
+    fun update(pipHeights: List<Float>) {
+        if (pipHeights.isEmpty()) {
+            misses++
+            if (misses >= 2) {
+                misses = 0
+                val i = steps.indexOf(width).coerceAtLeast(0)
+                width = steps[(i + 1) % steps.size]
+            }
+            return
+        }
+        misses = 0
+        val med = pipHeights.sorted()[pipHeights.size / 2]
+        if (med < 28f) {
+            width = min(MAX_W, width + 160)
+        } else if (med > 70f) {
+            width = max(MIN_W, width - 160)
+        }
+    }
+
+    companion object {
+        const val MIN_W = 480
+        const val MAX_W = 1280
     }
 }
