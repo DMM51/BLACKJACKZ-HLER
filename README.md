@@ -9,6 +9,7 @@ Die Handykamera schaut auf den Tisch und erkennt die Karten (offline, direkt auf
 - Jede Karte wird nur **einmal** gezählt: Sie muss in mehreren Bildern an derselben Stelle erkannt werden, der Rang wird per Mehrheit bestimmt und bei Bedarf korrigiert
 - **Count** (Running Count), **True Count**, Restdecks, Einsatz-Empfehlung (TC − 1 Einheiten) und geschätzter Vorteil
 - **Automatischer Fokus** auf die erkannten Karten (Schärfe und Belichtung)
+- **Objektiv-Wahl**: Tele-Objektiv für echte Schärfe aus Distanz (Idee aus dem Projekt android-microscope)
 - **Sprachansage** auf Deutsch, z. B. „Count plus 3. True Count plus 1,5. Stehen.“
 - **Zug-Vorschlag** pro Hand: Ziehen, Stehen, Verdoppeln oder Splitten, dazu Versicherung ab TC +3
 - Manuelle Korrektur mit +1 / 0 / −1 / Zurück
@@ -43,7 +44,7 @@ Die Handykamera schaut auf den Tisch und erkennt die Karten (offline, direkt auf
 | Zurück | Letzten Eintrag entfernen |
 | Neuer Shoe | Zählstand auf 0 (nach dem Mischen) |
 | Pause | Kamera zählt nicht mit |
-| Optionen | Decks (1–8), Plätze, Sprachansage, Vorschlag ansagen, Dealer-Zone |
+| Optionen | Decks (1–8), Objektiv (Haupt/Tele/Weitwinkel), Plätze, Sprachansage, Vorschlag ansagen, Dealer-Zone |
 
 ### Mehrere Spieler
 Unter Optionen „Spielerplätze“ auf 2–7 stellen und „Plätze antippen“ wählen. Dann im Kamerabild nacheinander dort tippen, wo die Karten von Platz 1, 2, 3 … liegen. Jede Hand gehört zum nächstgelegenen Platz. Bei „Mein Platz“ deinen Platz wählen: Nur dieser Vorschlag wird angesagt.

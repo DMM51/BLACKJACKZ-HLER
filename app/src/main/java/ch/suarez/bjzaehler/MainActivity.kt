@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.annotation.SuppressLint
+import android.hardware.camera2.CameraCharacteristics
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +22,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -48,6 +51,8 @@ import ch.suarez.bjzaehler.core.Pip
 import ch.suarez.bjzaehler.core.PipMerger
 import ch.suarez.bjzaehler.core.Tile
 import ch.suarez.bjzaehler.core.Tiler
+import ch.suarez.bjzaehler.core.LensInfo
+import ch.suarez.bjzaehler.core.Lenses
 import ch.suarez.bjzaehler.core.ScaleController
 import ch.suarez.bjzaehler.core.TrackEvent
 import com.google.android.material.button.MaterialButton
@@ -86,6 +91,8 @@ class MainActivity : AppCompatActivity() {
     private var showDebug = true // erkannte Kartenecken anzeigen (zum Testen)
 
     private val scaler = ScaleController() // nur im Analyse-Thread benutzt
+    private var lensId = "" // gewähltes Objektiv ("" = Hauptkamera)
+    private var lensOptions: List<LensOption> = emptyList()
 
     // Automatischer Fokus
     private var lastFocusAt = 0L
@@ -244,9 +251,14 @@ class MainActivity : AppCompatActivity() {
                 .build()
             analysis.setAnalyzer(analysisExecutor) { proxy -> analyze(proxy) }
 
+            // Objektiv: gewähltes Rückkamera-Objektiv (z. B. Tele), sonst Hauptkamera
+            lensOptions = backLenses(provider)
+            val selector = lensOptions.firstOrNull { it.id == lensId }?.selector ?: CameraSelector.DEFAULT_BACK_CAMERA
+
             try {
                 provider.unbindAll()
-                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                camera = provider.bindToLifecycle(this, selector, preview, analysis)
+                zoomBar.progress = 0
                 btnTorch.isEnabled = camera?.cameraInfo?.hasFlashUnit() == true
                 statusText.text = modelState
             } catch (e: Exception) {
@@ -254,6 +266,31 @@ class MainActivity : AppCompatActivity() {
                 statusText.text = "Kamera-Fehler: ${e.message}"
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private class LensOption(val id: String, val label: String, val selector: CameraSelector)
+
+    /** Alle Rückkamera-Objektive, die das Handy für Apps freigibt, sortiert von Weitwinkel bis Tele. */
+    @SuppressLint("UnsafeOptInUsageError")
+    private fun backLenses(provider: ProcessCameraProvider): List<LensOption> {
+        val found = provider.availableCameraInfos
+            .filter { it.lensFacing == CameraSelector.LENS_FACING_BACK }
+            .mapNotNull { info ->
+                try {
+                    val c2 = Camera2CameraInfo.from(info)
+                    val f = c2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+                    val sw = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width
+                    if (f == null || sw == null) null else Triple(info, LensInfo(c2.cameraId, f, sw), c2.cameraId)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        if (found.isEmpty()) return emptyList()
+        val ref = found.firstOrNull { it.third == "0" }?.second ?: found.first().second
+        return found
+            .map { (info, lens, id) -> Lenses.relativeZoom(lens, ref) to LensOption(id, "", info.cameraSelector) }
+            .sortedBy { it.first }
+            .map { (z, o) -> LensOption(o.id, Lenses.label(z), o.selector) }
     }
 
     /** Läuft im Hintergrund: KI-Erkennung auf dem aktuellen Kamerabild. */
@@ -577,6 +614,20 @@ class MainActivity : AppCompatActivity() {
             wrapSelectorWheel = false
         }
         box.addView(picker)
+        val lensPicker: NumberPicker? = if (lensOptions.size > 1) {
+            box.addView(TextView(this).apply { text = "Objektiv (Tele = schärfer aus Distanz)" })
+            NumberPicker(this).apply {
+                minValue = 0
+                maxValue = lensOptions.size - 1
+                displayedValues = lensOptions.map { it.label }.toTypedArray()
+                value = lensOptions.indexOfFirst { it.id == lensId }.takeIf { it >= 0 }
+                    ?: lensOptions.indexOfFirst { it.label.startsWith("Haupt") }.coerceAtLeast(0)
+                wrapSelectorWheel = false
+            }.also { box.addView(it) }
+        } else {
+            box.addView(TextView(this).apply { text = "Objektiv: nur eines verfügbar (Zoom-Regler nutzen)" })
+            null
+        }
         box.addView(TextView(this).apply { text = "Spielerplätze am Tisch (Halbkreis)" })
         val seatPicker = NumberPicker(this).apply {
             minValue = 1
@@ -641,6 +692,11 @@ class MainActivity : AppCompatActivity() {
                 mySeat = if (myPicker.value > seats) 0 else myPicker.value
                 dealerZone = (zoneBar.progress + 20) / 100f
                 announcer.enabled = speechOn
+                val newLens = lensPicker?.let { lensOptions.getOrNull(it.value)?.id } ?: lensId
+                if (newLens != lensId) {
+                    lensId = newLens
+                    startCamera()
+                }
                 saveState()
                 refreshCount()
             }
@@ -669,6 +725,7 @@ class MainActivity : AppCompatActivity() {
             .putInt(KEY_MY_SEAT, mySeat)
             .putString(KEY_SEAT_POINTS, SeatMapper.serialize(seatPoints))
             .putFloat(KEY_ZONE, dealerZone)
+            .putString(KEY_LENS, lensId)
             .apply()
     }
 
@@ -681,6 +738,7 @@ class MainActivity : AppCompatActivity() {
         mySeat = prefs.getInt(KEY_MY_SEAT, 0).coerceIn(0, seats)
         seatPoints = SeatMapper.parse(prefs.getString(KEY_SEAT_POINTS, null))
         dealerZone = prefs.getFloat(KEY_ZONE, 0.40f)
+        lensId = prefs.getString(KEY_LENS, "") ?: ""
     }
 
     companion object {
@@ -697,5 +755,6 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_MY_SEAT = "my_seat"
         private const val KEY_SEAT_POINTS = "seat_points"
         private const val KEY_ZONE = "zone"
+        private const val KEY_LENS = "lens"
     }
 }
