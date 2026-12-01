@@ -2,9 +2,9 @@ import glob, os, traceback
 from huggingface_hub import list_repo_files, hf_hub_download
 from ultralytics import YOLO
 
-repos = ["sroot/yolo11s-playing-cards-detector", "sroot/lgd-cards-gen1", "sroot/lgd-cards-gen2",
-         "sroot/lgd-cards-gen4", "koolguy06/playing-cards"]
-imgs = sorted(glob.glob("img/*.png"))
+repos = ["sroot/yolo11s-playing-cards-detector", "sroot/lgd-cards-gen1", "sroot/lgd-cards-gen4", "koolguy06/playing-cards"]
+# Nur echte Karten-Fotos (Wikimedia Commons), keine Stream-Ausschnitte
+imgs = sorted(glob.glob("real/*"))
 os.makedirs("out", exist_ok=True)
 lines = []
 for repo in repos:

@@ -17,6 +17,13 @@ jobs:
         run: |
           pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -q ultralytics huggingface_hub
+      - name: Echte Karten-Fotos laden (Wikimedia Commons)
+        run: |
+          mkdir -p real
+          for f in Blackjack_game_example.JPG Blackjack.jpg Bicycle_cards.jpg Euchre.jpg CasinoCards.jpg; do
+            curl -sfL -A "BJZaehler-Test/1.0 (github.com/DMM51)" -o "real/$f" "https://commons.wikimedia.org/wiki/Special:FilePath/$f" || echo "fehlt: $f"
+          done
+          ls -la real
       - name: Modelle testen
         run: python diag.py
       - name: Ergebnisse speichern
