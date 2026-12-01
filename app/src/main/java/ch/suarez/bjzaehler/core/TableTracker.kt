@@ -10,12 +10,31 @@ class TableCard internal constructor(val id: Long, obs: CardObs, now: Long) {
         private set
     var size: Float = obs.size
         private set
-    val firstSeen = now
+    var firstSeen = now
+        internal set
     var lastSeen = now
         internal set
+
+    /** Sichtungen (Livebild und Kontrollbild zusammen). */
     var frames = 0
         private set
     var downFrames = 0
+        private set
+
+    /** Sichtungen im scharfen Kontrollbild, und wie oft sie dort nicht lesbar war. */
+    var checkFrames = 0
+        private set
+    var checkMisses = 0
+        private set
+
+    /** Wert, den die letzten Kontrollbilder übereinstimmend gelesen haben, und wie oft hintereinander. */
+    var checkValue: Rank? = null
+        private set
+    var checkStreak = 0
+        private set
+
+    /** Nur aus zwei KI-Ecken erschlossen (Umriss nicht sichtbar, z. B. überlappend). */
+    var fromCorners = obs.fromCorners
         private set
 
     /** Stimmen je Wertklasse (2–9, 10er, Ass) und je genauem Rang (für die Anzeige J/Q/K). */
@@ -39,17 +58,40 @@ class TableCard internal constructor(val id: Long, obs: CardObs, now: Long) {
     val counted: Boolean get() = countedRank != null
     val faceDown: Boolean get() = countedRank == null && downFrames > 0 && voteFrames == 0
 
-    internal fun observe(o: CardObs, now: Long) {
-        quad = if (frames == 0) o.quad else quad.lerp(o.quad, 0.5f)
+    /**
+     * Problem-Karte: liegt sichtbar auf dem Tisch, ist aber nach einiger Zeit (und nach dem
+     * scharfen Kontrollbild) immer noch nicht lesbar. Wird rot markiert und angesagt.
+     */
+    fun isProblem(now: Long, withCheck: Boolean): Boolean {
+        if (counted || manual || faceDown) return false
+        val age = now - firstSeen
+        return if (withCheck) age > 2500 && checkMisses >= 1 else age > 4000
+    }
+
+    internal fun observe(o: CardObs, now: Long, weight: Float = 1f, check: Boolean = false) {
+        quad = if (frames == 0) o.quad else quad.lerp(o.quad, if (check) 0.7f else 0.5f)
         o.tablePos?.let { p -> tablePos = tablePos?.let { Pt((it.x + p.x) / 2f, (it.y + p.y) / 2f) } ?: p }
         size = if (frames == 0) o.size else size * 0.6f + o.size * 0.4f
         lastSeen = now
         frames++
+        if (!o.fromCorners) fromCorners = false
+        if (check) {
+            checkFrames++
+            if (o.side == CardSide.UP && o.votes.isEmpty()) checkMisses++
+            // Was liest das Kontrollbild? (stärkste Stimme)
+            val top = o.votes.groupBy { it.first.valueClass }.maxByOrNull { (_, l) -> l.sumOf { it.second.toDouble() } }
+            if (top != null && top.value.sumOf { it.second.toDouble() } >= 0.6) {
+                if (top.key == checkValue) checkStreak++ else {
+                    checkValue = top.key
+                    checkStreak = 1
+                }
+            }
+        }
         if (o.side == CardSide.DOWN) downFrames++
         if (o.votes.isNotEmpty()) voteFrames++
         for ((r, w) in o.votes) {
-            valueVotes[r.valueClass.ordinal] += w
-            rankVotes[r.ordinal] += w
+            valueVotes[r.valueClass.ordinal] += w * weight
+            rankVotes[r.ordinal] += w * weight
         }
     }
 
@@ -92,13 +134,13 @@ class TableCard internal constructor(val id: Long, obs: CardObs, now: Long) {
         countedRank?.let { return it.label }
         if (faceDown) return "▢"
         val (l, _, _) = leader()
-        return l?.let { displayRank(it).label } ?: "?"
+        return l?.let { displayRank(it).label + "?" } ?: "?"
     }
 }
 
 sealed class TableEvent {
-    data class Counted(val card: TableCard, val rank: Rank) : TableEvent()
-    data class Corrected(val card: TableCard, val oldRank: Rank, val newRank: Rank) : TableEvent()
+    data class Counted(val card: TableCard, val rank: Rank, val byCheck: Boolean = false) : TableEvent()
+    data class Corrected(val card: TableCard, val oldRank: Rank, val newRank: Rank, val byCheck: Boolean = false) : TableEvent()
     object RoundCleared : TableEvent()
 }
 
@@ -108,8 +150,11 @@ sealed class TableEvent {
  * - Zuordnung über die Kartenposition (Karten liegen still).
  * - Gezählt wird erst, wenn eine Karte mehrere Bilder lang sicher gelesen wurde
  *   (Mehrheit aller Stimmen aus Ganzkarten-Erkennung und KI-Index-Lesung).
+ * - Das scharfe Kontrollbild ([ingestCheck]) zählt doppelt, holt verpasste Karten nach und
+ *   korrigiert falsch gelesene.
  * - Verdeckte Karten werden verfolgt, aber erst nach dem Aufdecken gezählt.
- * - Kurz verdeckte (Hand darüber) oder leicht verschobene Karten werden nicht doppelt gezählt.
+ * - Kurz verdeckte, verschobene oder kurz verlorene Karten werden nicht doppelt gezählt
+ *   (gleiche Stelle + gleicher Wert in derselben Runde = dieselbe Karte).
  * - Ist der Tisch einige Sekunden leer, beginnt eine neue Runde.
  */
 class TableTracker(
@@ -121,8 +166,13 @@ class TableTracker(
     var countedTtlMs: Long = 6000,
     var emptyResetMs: Long = 2500,
     var matchFactor: Float = 0.55f,
+    /** Gewicht einer Stimme aus dem scharfen Kontrollbild. */
+    var checkWeight: Float = 2f,
+    /** So lange wartet eine nur im Kontrollbild gesehene Karte auf die zweite Sichtung. */
+    var checkTtlMs: Long = 5000,
 ) {
     private val cards = ArrayList<TableCard>()
+    private val graveyard = ArrayList<TableCard>()
     private var nextId = 1L
     private var lastNonEmpty = 0L
     private var lastUpdate = 0L
@@ -135,6 +185,7 @@ class TableTracker(
 
     fun clear() {
         cards.clear()
+        graveyard.clear()
         lastNonEmpty = 0L
     }
 
@@ -148,6 +199,18 @@ class TableTracker(
         card.countedRank = rank
     }
 
+    /** Von Hand gezählte Karte an einer Stelle (z. B. Hinweis bestätigt), damit sie nicht nochmals gezählt wird. */
+    fun addManual(quad: Quad, tablePos: Pt?, size: Float, rank: Rank, now: Long): TableCard {
+        val c = TableCard(nextId++, CardObs(quad, tablePos, size, CardSide.UP, emptyList()), now)
+        c.observe(CardObs(quad, tablePos, size, CardSide.UP, emptyList()), now)
+        c.manual = true
+        c.countedRank = rank
+        c.countedAt = now
+        cards += c
+        return c
+    }
+
+    /** Ein Bild aus dem Livestrom. */
     fun update(obs: List<CardObs>, now: Long): List<TableEvent> {
         val events = ArrayList<TableEvent>()
         if (lastUpdate > 0) {
@@ -160,6 +223,7 @@ class TableTracker(
             if (cards.isNotEmpty() && lastNonEmpty > 0 && now - lastNonEmpty >= max(emptyResetMs, frameInterval * 3)) {
                 val had = cards.any { it.counted }
                 cards.clear()
+                graveyard.clear()
                 if (had) events += TableEvent.RoundCleared
             } else {
                 prune(now)
@@ -167,15 +231,35 @@ class TableTracker(
             return events
         }
         lastNonEmpty = now
+        val touched = match(obs, now, weight = 1f, check = false)
+        evaluate(touched, now, events, check = false)
+        prune(now)
+        return events
+    }
 
-        // Gierige Zuordnung: nächste Paare zuerst
+    /**
+     * Ein scharfes Kontrollbild (gleicher Bildausschnitt, höhere Auflösung): Stimmen zählen
+     * [checkWeight]-fach. Karten, die nur hier sichtbar sind, werden angelegt und gezählt,
+     * sobald sie ein zweites Mal gesehen werden.
+     */
+    fun ingestCheck(obs: List<CardObs>, now: Long): List<TableEvent> {
+        val events = ArrayList<TableEvent>()
+        if (obs.isEmpty()) return events
+        lastNonEmpty = now
+        val touched = match(obs, now, weight = checkWeight, check = true)
+        evaluate(touched, now, events, check = true)
+        return events
+    }
+
+    private fun match(obs: List<CardObs>, now: Long, weight: Float, check: Boolean): List<TableCard> {
         class Cand(val oi: Int, val ci: Int, val d: Float)
         val cands = ArrayList<Cand>()
         for ((oi, o) in obs.withIndex()) {
             val oc = o.quad.center
             for ((ci, c) in cards.withIndex()) {
                 val d = oc.dist(c.quad.center)
-                if (d <= matchFactor * max(o.size, c.size)) cands += Cand(oi, ci, d)
+                val f = if (o.fromCorners || c.fromCorners) matchFactor * 1.4f else matchFactor
+                if (d <= f * max(o.size, c.size)) cands += Cand(oi, ci, d)
             }
         }
         cands.sortBy { it.d }
@@ -186,41 +270,41 @@ class TableTracker(
             if (usedO[c.oi] || usedC[c.ci]) continue
             usedO[c.oi] = true
             usedC[c.ci] = true
-            cards[c.ci].observe(obs[c.oi], now)
+            cards[c.ci].observe(obs[c.oi], now, weight, check)
             touched += cards[c.ci]
         }
         for ((oi, o) in obs.withIndex()) {
             if (usedO[oi]) continue
             val t = TableCard(nextId++, o, now)
-            t.observe(o, now)
+            t.observe(o, now, weight, check)
             cards += t
             touched += t
         }
+        return touched
+    }
 
+    private fun evaluate(touched: List<TableCard>, now: Long, events: MutableList<TableEvent>, check: Boolean) {
         for (t in touched) {
-            if (t.manual) continue
+            if (t.manual || !cards.contains(t)) continue
             val (lead, share, sum) = t.leader()
             val counted = t.countedRank
             if (counted == null) {
                 if (lead == null) continue
-                val ready = t.frames >= minFrames && now - t.firstSeen >= minVisibleMs &&
-                    sum >= minVoteSum && share >= majority
+                // Livebild: mehrere Bilder; mit Kontrollbild: zwei Sichtungen genügen
+                val seen = (t.frames >= minFrames && now - t.firstSeen >= minVisibleMs) ||
+                    (t.checkFrames >= 1 && t.frames >= 2)
+                val ready = seen && sum >= minVoteSum && share >= majority
                 if (!ready) continue
-                // Dieselbe Karte nur verschoben (oder kurz verdeckt gewesen)? Dann nicht neu zählen.
-                val moved = cards.firstOrNull {
-                    it !== t && it.counted && it.countedRank?.valueClass == lead &&
-                        now - it.lastSeen > max(300L, frameInterval * 2) &&
-                        it.quad.center.dist(t.quad.center) < 2.5f * max(it.size, t.size)
-                }
-                if (moved != null) {
-                    moved.moveTo(t)
-                    cards.remove(t)
-                    continue
-                }
+                if (isSameCardAgain(t, lead, now)) continue
                 val r = t.displayRank(lead)
                 t.countedRank = r
                 t.countedAt = now
-                events += TableEvent.Counted(t, r)
+                events += TableEvent.Counted(t, r, check)
+            } else if (check && t.checkStreak >= 2 && t.checkValue != null && t.checkValue != counted.valueClass) {
+                // Zwei scharfe Kontrollbilder lesen übereinstimmend etwas anderes -> korrigieren
+                val r = t.displayRank(t.checkValue!!)
+                t.countedRank = r
+                events += TableEvent.Corrected(t, counted, r, true)
             } else if (lead != null && lead != counted.valueClass) {
                 // Korrektur, wenn die Stimmen deutlich kippen
                 val cur = t.valueVotes[counted.valueClass.ordinal]
@@ -228,21 +312,58 @@ class TableTracker(
                 if (alt >= 3f && alt >= 1.8f * cur) {
                     val r = t.displayRank(lead)
                     t.countedRank = r
-                    events += TableEvent.Corrected(t, counted, r)
+                    events += TableEvent.Corrected(t, counted, r, check)
                 }
             } else if (lead != null && counted.valueClass == lead && counted != t.displayRank(lead)) {
                 // gleicher Wert, genauerer Name (z. B. "Bild" -> "K"): Zählung bleibt gleich
                 val r = t.displayRank(lead)
                 t.countedRank = r
-                events += TableEvent.Corrected(t, counted, r)
+                events += TableEvent.Corrected(t, counted, r, check)
             }
         }
+    }
 
-        prune(now)
-        return events
+    /**
+     * Ist [t] in Wahrheit eine schon gezählte Karte (verschoben, kurz verdeckt, kurz verloren)?
+     * Dann wird die alte Karte weitergeführt und [t] verworfen.
+     */
+    private fun isSameCardAgain(t: TableCard, lead: Rank, now: Long): Boolean {
+        val moved = cards.firstOrNull {
+            it !== t && it.counted && it.countedRank?.valueClass == lead &&
+                now - it.lastSeen > max(300L, frameInterval * 2) &&
+                it.quad.center.dist(t.quad.center) < 2.5f * max(it.size, t.size)
+        }
+        if (moved != null) {
+            moved.moveTo(t)
+            cards.remove(t)
+            return true
+        }
+        val ghost = graveyard.firstOrNull {
+            it.countedRank?.valueClass == lead && it.quad.center.dist(t.quad.center) < 0.8f * max(it.size, t.size)
+        }
+        if (ghost != null) {
+            graveyard.remove(ghost)
+            ghost.moveTo(t)
+            cards.remove(t)
+            cards += ghost
+            return true
+        }
+        return false
     }
 
     private fun prune(now: Long) {
-        cards.removeAll { now - it.lastSeen > if (it.counted) countedTtlMs else max(pendingTtlMs, frameInterval * 3) }
+        val it = cards.iterator()
+        while (it.hasNext()) {
+            val c = it.next()
+            val ttl = when {
+                c.counted -> countedTtlMs
+                c.checkFrames > 0 -> max(checkTtlMs, frameInterval * 3)
+                else -> max(pendingTtlMs, frameInterval * 3)
+            }
+            if (now - c.lastSeen > ttl) {
+                if (c.counted && !c.manual) graveyard += c
+                it.remove()
+            }
+        }
     }
 }

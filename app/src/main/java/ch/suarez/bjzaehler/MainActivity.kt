@@ -31,6 +31,8 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -112,6 +114,24 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var zoomRatio = 1f
     private var pixels = IntArray(0)
     private var pitchEma = Float.NaN
+
+    // ---- Bildschirm-Kontrolle: scharfes Kontrollbild prüft, was das Livebild verpasst ----
+    private var imageCapture: ImageCapture? = null
+    private var checkOn = true
+    @Volatile private var checkBusy = false
+    private var lastCheckAt = 0L
+    private var checkInfo = ""
+    private var checkInfoAt = 0L
+    private val checkFinder = CardFinder(segWidth = 1280)
+    private var checkPixels = IntArray(0)
+    private var hints: List<Hint> = emptyList()
+    private var hintsAt = 0L
+    private val spokenProblems = HashSet<String>()
+
+    /** Einzelne KI-Ecke ohne erkannte Karte: Hinweis zum Prüfen (antippen = zählen). */
+    private class Hint(val at: Pt, val rank: Rank, val size: Float)
+
+    private class CheckResult(val obs: List<CardObs>, val hints: List<Hint>, val ms: Long)
 
     private lateinit var tilt: TiltSensor
     private lateinit var announcer: Announcer
@@ -274,9 +294,31 @@ class MainActivity : AppCompatActivity() {
             focalPerWidth = (opt ?: lensOptions.firstOrNull { it.id == "0" } ?: lensOptions.firstOrNull())
                 ?.let { it.info.focalMm / it.info.sensorWidthMm } ?: 0f
 
+            // Kontrollbild in voller Auflösung (gleicher 16:9-Ausschnitt wie das Livebild)
+            val capture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setFlashMode(ImageCapture.FLASH_MODE_OFF)
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(ratio)
+                        .setResolutionStrategy(
+                            ResolutionStrategy(Size(3840, 2160), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
+                        )
+                        .build(),
+                )
+                .build()
+
             try {
                 provider.unbindAll()
-                val cam = provider.bindToLifecycle(this, selector, preview, analysis)
+                val cam = try {
+                    provider.bindToLifecycle(this, selector, preview, analysis, capture).also { imageCapture = capture }
+                } catch (e: Exception) {
+                    // Gerät kann nicht drei Kamera-Ströme: Kontrolle liest dann das Bildschirmbild
+                    Log.w(TAG, "Kontrollbild nicht möglich, nutze Bildschirmbild", e)
+                    provider.unbindAll()
+                    imageCapture = null
+                    provider.bindToLifecycle(this, selector, preview, analysis)
+                }
                 camera = cam
                 zoomBar.progress = 0
                 btnTorch.isEnabled = cam.cameraInfo.hasFlashUnit()
@@ -439,6 +481,8 @@ class MainActivity : AppCompatActivity() {
         autoFocus(f.obs, now)
         updateStatus(f)
         if (changed) onCountChanged()
+        announceProblems(now)
+        maybeCheck(now)
     }
 
     private fun updateStatus(f: Frame) {
@@ -454,7 +498,8 @@ class MainActivity : AppCompatActivity() {
             else -> {
                 val n = tracker.all.count { it.counted && SystemClock.elapsedRealtime() - it.lastSeen < LIVE_MS }
                 val ki = if (kiOn && detector != null) " · KI" else ""
-                "$n Karten$ki · ${f.ms} ms"
+                val chk = if (checkOn && SystemClock.elapsedRealtime() - checkInfoAt < 4000) " · $checkInfo" else ""
+                "$n Karten$ki$chk"
             }
         }
     }
@@ -467,7 +512,16 @@ class MainActivity : AppCompatActivity() {
         val now = SystemClock.elapsedRealtime()
         val marks = tracker.all
             .filter { now - it.lastSeen < LIVE_MS && !(it.manual && it.countedRank == null) }
-            .map { c -> OverlayView.CardMark(c.id, c.quad, c.label(), if (c.counted) 1 else if (c.faceDown) 2 else 0) }
+            .map { c ->
+                val st = when {
+                    c.counted -> 1
+                    c.faceDown -> 2
+                    c.isProblem(now, checkActive()) -> 3
+                    else -> 0
+                }
+                OverlayView.CardMark(c.id, c.quad, c.label(), st, c.fromCorners)
+            }
+        val hintMarks = if (now - hintsAt < HINT_MS) hints.map { OverlayView.HintMark(it.at, it.rank.label + "?", it.size) } else emptyList()
         val chips = ArrayList<OverlayView.Chip>()
 
         // Dealer: Wert und ggf. Versicherung
@@ -495,7 +549,7 @@ class MainActivity : AppCompatActivity() {
             chips += OverlayView.Chip(Pt(cx, top - 6f), small, txt, col, dark)
         }
         overlay.show(
-            OverlayView.Snapshot(imgW, imgH, view, lay, marks, chips, setupMode, round.hands.map { it.seat }.toSet()),
+            OverlayView.Snapshot(imgW, imgH, view, lay, marks, chips, setupMode, round.hands.map { it.seat }.toSet(), hintMarks),
         )
     }
 
@@ -515,9 +569,15 @@ class MainActivity : AppCompatActivity() {
     private fun onOverlayTouch(ev: MotionEvent): Boolean {
         if (setupMode) return onSetupTouch(ev)
         if (ev.action == MotionEvent.ACTION_UP) {
-            val id = overlay.cardAt(ev.x, ev.y) ?: return true
-            val card = tracker.all.firstOrNull { it.id == id } ?: return true
-            pickRank("Karte korrigieren", card.countedRank) { r -> correctCard(card, r) }
+            val id = overlay.cardAt(ev.x, ev.y)
+            val card = id?.let { i -> tracker.all.firstOrNull { it.id == i } }
+            if (card != null) {
+                pickRank("Karte korrigieren", card.countedRank ?: card.leader().first?.let { card.displayRank(it) }) { r -> correctCard(card, r) }
+                return true
+            }
+            val hi = overlay.hintAt(ev.x, ev.y) ?: return true
+            val h = hints.getOrNull(hi) ?: return true
+            pickRank("Karte zählen?", h.rank) { r -> if (r != null) confirmHint(h, r) }
         }
         return true
     }
@@ -572,6 +632,22 @@ class MainActivity : AppCompatActivity() {
         val b = MaterialAlertDialogBuilder(this).setTitle(head).setView(grid).setNegativeButton("Abbrechen", null)
         if (current != null) b.setNeutralButton("Keine Karte") { _, _ -> onPick(null) }
         dialog = b.show()
+    }
+
+    private fun confirmHint(h: Hint, r: Rank) {
+        val now = SystemClock.elapsedRealtime()
+        val hw = h.size * CardFinder.CARD_RATIO / 2f
+        val hh = h.size / 2f
+        val q = ch.suarez.bjzaehler.core.Quad(
+            listOf(Pt(h.at.x - hw, h.at.y - hh), Pt(h.at.x + hw, h.at.y - hh), Pt(h.at.x + hw, h.at.y + hh), Pt(h.at.x - hw, h.at.y + hh)),
+        )
+        val card = tracker.addManual(q, lastView?.toTable(h.at), h.size, r, now)
+        val e = counter.addRank(r, fromCamera = false)
+        card.entryId = e.id
+        entryCards[e.id] = card
+        hints = hints.filter { it !== h }
+        onCountChanged()
+        lastView?.let { v -> layout?.let { drawOverlay(v, it) } }
     }
 
     private fun correctCard(card: TableCard, r: Rank?) {
@@ -683,6 +759,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onRoundCleared() {
+        spokenProblems.clear()
+        hints = emptyList()
         spokenAdvice.clear()
         spokenInsurance = null
         pendingAdvice.clear()
@@ -702,6 +780,8 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Ja") { _, _ ->
                 counter.resetShoe()
                 tracker.clear()
+                hints = emptyList()
+                spokenProblems.clear()
                 entryCards.clear()
                 overlay.clear()
                 round = RoundInfo.EMPTY
@@ -722,6 +802,214 @@ class MainActivity : AppCompatActivity() {
         btnPause.contentDescription = if (paused) "Weiter" else "Pause"
         statusText.text = if (paused) "Pause" else "Weiter"
         if (paused) overlay.clear()
+    }
+
+    // =====================================================================
+    // Bildschirm-Kontrolle
+    // =====================================================================
+
+    private fun checkActive(): Boolean = checkOn && !paused
+
+    /**
+     * Regelmässig (und sofort bei ungelesenen Karten) ein scharfes Kontrollbild nehmen und mit dem
+     * vergleichen, was gezählt wurde: verpasste Karten nachholen, falsch gelesene korrigieren,
+     * Unklares rot markieren und ansagen.
+     */
+    private fun maybeCheck(now: Long) {
+        if (!checkActive() || setupMode || checkBusy || imgW == 0) return
+        val v = lastView ?: return
+        val live = tracker.all.filter { now - it.lastSeen < LIVE_MS }
+        if (live.isEmpty()) return
+        val trouble = live.any { !it.counted && !it.faceDown && !it.manual && now - it.firstSeen > 600 }
+        if (now - lastCheckAt < if (trouble) CHECK_FAST_MS else CHECK_SLOW_MS) return
+        lastCheckAt = now
+        checkBusy = true
+        val boxes = live.map { it.quad.box() }
+        val cap = imageCapture
+        if (cap != null) {
+            cap.takePicture(
+                analysisExecutor,
+                object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: ImageProxy) {
+                        val rot = image.imageInfo.rotationDegrees
+                        val bmp = try {
+                            image.toBitmap()
+                        } catch (e: Exception) {
+                            null
+                        } finally {
+                            image.close()
+                        }
+                        if (bmp == null) {
+                            checkBusy = false
+                            return
+                        }
+                        val upW = if (rot % 180 == 0) bmp.width else bmp.height
+                        processCheck(bmp, rot, imgW.toFloat() / upW, 0f, 0f, v, boxes)
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        Log.w(TAG, "Kontrollbild fehlgeschlagen", exception)
+                        checkBusy = false
+                    }
+                },
+            )
+        } else {
+            // Ohne Foto: genau das Bild, das auf dem Bildschirm zu sehen ist
+            val bmp = previewView.bitmap
+            val m = overlay.mapping()
+            if (bmp == null || m == null) {
+                checkBusy = false
+                return
+            }
+            val (sc, dx, dy) = m
+            analysisExecutor.execute { processCheck(bmp, 0, 1f / sc, -dx / sc, -dy / sc, v, boxes) }
+        }
+    }
+
+    /**
+     * Analyse-Thread: Kontrollbild lesen. Bildpunkte im Kontrollbild (x) entsprechen im Livebild
+     * x * ax + bx (bzw. y * ax + by).
+     */
+    private fun processCheck(src: Bitmap, rot: Int, ax0: Float, bx: Float, by: Float, live: TableView, liveBoxes: List<ch.suarez.bjzaehler.core.Box>) {
+        var up: Bitmap = src
+        try {
+            val t0 = SystemClock.elapsedRealtime()
+            if (rot % 360 != 0) {
+                up = Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply { postRotate(rot.toFloat()) }, false)
+            }
+            var ax = ax0
+            if (up.width > MAX_CHECK_W) {
+                val s = MAX_CHECK_W.toFloat() / up.width
+                val scaled = Bitmap.createScaledBitmap(up, MAX_CHECK_W, (up.height * s).toInt(), true)
+                if (up !== src) up.recycle()
+                up = scaled
+                ax /= s
+            }
+            val w = up.width
+            val h = up.height
+            if (checkPixels.size != w * h) checkPixels = IntArray(w * h)
+            up.getPixels(checkPixels, 0, w, 0, 0, w, h)
+            // Blick auf den Tisch im Kontrollbild (gleiche Neigung, andere Pixelgrösse)
+            val cv = TableView(live.pitchDeg, live.focal / ax, (live.cx - bx) / ax, (live.cy - by) / ax)
+            val found = checkFinder.find(ArgbImage(w, h, checkPixels), cv)
+
+            // Kartengrösse im Kontrollbild
+            val longs = found.map { it.longSide }.ifEmpty { liveBoxes.map { max(it.w, it.h) / ax } }.sorted()
+            val cardLong = if (longs.isEmpty()) w * 0.06f else longs[longs.size / 2]
+
+            var pips: List<Pip>? = null
+            val det = detector
+            if (kiOn && det != null) {
+                val xs = found.flatMap { listOf(it.quad.left, it.quad.right) } + liveBoxes.flatMap { listOf((it.left - bx) / ax, (it.right - bx) / ax) }
+                val ys = found.flatMap { listOf(it.quad.top, it.quad.bottom) } + liveBoxes.flatMap { listOf((it.top - by) / ax, (it.bottom - by) / ax) }
+                if (xs.isNotEmpty()) {
+                    val pad = cardLong
+                    val x0 = (xs.min() - pad).toInt().coerceIn(0, w - 1)
+                    val y0 = (ys.min() - pad).toInt().coerceIn(0, h - 1)
+                    val x1 = (xs.max() + pad).toInt().coerceIn(x0 + 1, w)
+                    val y1 = (ys.max() + pad).toInt().coerceIn(y0 + 1, h)
+                    val targetW = ((x1 - x0) * (280f / cardLong)).toInt().coerceIn(320, 1600)
+                    pips = try {
+                        det.detect(up, 0, Tile(x0, y0, x1 - x0, y1 - y0), targetW)
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "KI im Kontrollbild fehlgeschlagen", e)
+                        null
+                    }
+                }
+            }
+            val obs = Fusion.combine(found, pips, null).map { it.mapped(ax, bx, by, live) }.toMutableList()
+            val hintList = ArrayList<Hint>()
+            if (pips != null) {
+                val (corner, singles) = Fusion.orphanCorners(pips, found, cardLong, null)
+                obs += corner.map { it.mapped(ax, bx, by, live) }
+                for (p in singles) hintList += Hint(Pt(p.box.cx * ax + bx, p.box.cy * ax + by), p.rank, cardLong * ax)
+            }
+            val r = CheckResult(obs, hintList, SystemClock.elapsedRealtime() - t0)
+            handler.post { onCheck(r) }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Kontrolle fehlgeschlagen", e)
+        } finally {
+            if (up !== src) up.recycle()
+            src.recycle()
+            checkBusy = false
+        }
+    }
+
+    /** Hauptthread: Kontrollbild mit dem Gezählten abgleichen. */
+    private fun onCheck(r: CheckResult) {
+        if (isDestroyed || paused || setupMode) return
+        val now = SystemClock.elapsedRealtime()
+        val off = Fusion.alignOffset(r.obs, tracker.all)
+        val shift = abs(off.x) + abs(off.y) > 1f
+        val obs = if (shift) r.obs.map { it.mapped(1f, off.x, off.y, lastView) } else r.obs
+        var added = 0
+        var fixed = 0
+        var changed = false
+        for (ev in tracker.ingestCheck(obs, now)) {
+            when (ev) {
+                is TableEvent.Counted -> {
+                    val e = counter.addRank(ev.rank, fromCamera = true)
+                    ev.card.entryId = e.id
+                    entryCards[e.id] = ev.card
+                    added++
+                    changed = true
+                }
+                is TableEvent.Corrected -> {
+                    val id = ev.card.entryId
+                    if (id != null && counter.correct(id, ev.newRank) && ev.oldRank.valueClass != ev.newRank.valueClass) {
+                        fixed++
+                        changed = changed || ev.oldRank.hiLo != ev.newRank.hiLo
+                    }
+                }
+                else -> Unit
+            }
+        }
+        // Hinweise (einzelne Ecken), die nicht schon zu einer Karte gehören
+        hints = r.hints
+            .map { if (shift) Hint(Pt(it.at.x + off.x, it.at.y + off.y), it.rank, it.size) else it }
+            .filter { h -> tracker.all.none { it.quad.expanded(it.size * 0.1f).contains(h.at) } }
+        hintsAt = now
+        checkInfo = when {
+            added > 0 -> "Kontrolle: $added nachgeholt"
+            fixed > 0 -> "Kontrolle: $fixed korrigiert"
+            else -> "Kontrolle ✓"
+        }
+        checkInfoAt = now
+        if (changed) onCountChanged()
+        announceProblems(now)
+        lastView?.let { v -> layout?.let { drawOverlay(v, it) } }
+    }
+
+    /** Unklare Karten und Hinweise einmal ansagen, z. B. "Platz 2: Karte prüfen." */
+    private fun announceProblems(now: Long) {
+        val lay = layout ?: return
+        val places = LinkedHashSet<String>()
+        for (c in tracker.all) {
+            if (now - c.lastSeen > LIVE_MS || !c.isProblem(now, checkActive())) continue
+            val key = "c${c.id}"
+            if (!spokenProblems.add(key)) continue
+            places += placeName(lay, c.tablePos)
+        }
+        if (now - hintsAt < HINT_MS) {
+            for (h in hints) {
+                val key = "h${(h.at.x / h.size).toInt()}/${(h.at.y / h.size).toInt()}"
+                if (!spokenProblems.add(key)) continue
+                places += placeName(lay, lastView?.toTable(h.at))
+            }
+        }
+        if (places.isNotEmpty() && speakAdvice) {
+            announcer.speak(places.joinToString(" ") { "$it: Karte prüfen." })
+        }
+    }
+
+    private fun placeName(lay: TableLayout, p: Pt?): String {
+        if (p == null) return "Tisch"
+        val z = lay.zoneOf(p)
+        return when {
+            z == TableLayout.DEALER -> "Dealer"
+            seats > 1 -> "Platz ${z + 1}"
+            else -> "Hand"
+        }
     }
 
     /**
@@ -792,10 +1080,12 @@ class MainActivity : AppCompatActivity() {
         val swCount = switch("Score ansagen", speakCount)
         val swAdvice = switch("Vorschläge ansagen", speakAdvice)
         val swKi = switch("KI-Kontrolle (liest die Kartenecken mit)", kiOn)
+        val swCheck = switch("Bildschirm-Kontrolle (scharfes Kontrollbild)", checkOn)
         box.addView(swFar)
         box.addView(swCount)
         box.addView(swAdvice)
         box.addView(swKi)
+        box.addView(swCheck)
 
         val lensPicker = if (lensOptions.size > 1) {
             box.addView(label("Objektiv"))
@@ -815,6 +1105,7 @@ class MainActivity : AppCompatActivity() {
             speakCount = swCount.isChecked
             speakAdvice = swAdvice.isChecked
             kiOn = swKi.isChecked
+            checkOn = swCheck.isChecked
             val newSeats = seatPicker.value
             val newFar = swFar.isChecked
             val v = lastView
@@ -869,6 +1160,7 @@ class MainActivity : AppCompatActivity() {
             .putBoolean(KEY_SPEECH, speakCount)
             .putBoolean(KEY_ADVICE, speakAdvice)
             .putBoolean(KEY_KI, kiOn)
+            .putBoolean(KEY_CHECK, checkOn)
             .putString(KEY_LENS, lensId)
             .putString(KEY_LAYOUT, layout?.serialize())
             .apply()
@@ -881,6 +1173,7 @@ class MainActivity : AppCompatActivity() {
         speakCount = prefs.getBoolean(KEY_SPEECH, true)
         speakAdvice = prefs.getBoolean(KEY_ADVICE, true)
         kiOn = prefs.getBoolean(KEY_KI, true)
+        checkOn = prefs.getBoolean(KEY_CHECK, true)
         lensId = prefs.getString(KEY_LENS, "") ?: ""
         layout = TableLayout.parse(prefs.getString(KEY_LAYOUT, null))?.also {
             it.seats = seats
@@ -901,6 +1194,11 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_SPEECH = "speech"
         private const val KEY_ADVICE = "advice"
         private const val KEY_KI = "ki"
+        private const val KEY_CHECK = "check"
+        private const val CHECK_FAST_MS = 1500L
+        private const val CHECK_SLOW_MS = 3000L
+        private const val HINT_MS = 6000L
+        private const val MAX_CHECK_W = 3840
         private const val KEY_LENS = "lens"
         private const val KEY_LAYOUT = "layout3"
     }

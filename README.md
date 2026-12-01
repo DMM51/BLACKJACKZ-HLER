@@ -12,7 +12,12 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 ## Funktionen
 - **Ganzkarten-Erkennung:** Die App findet den Umriss jeder Karte (4 Ecken) und gleicht die Schräglage aus. Dann liest sie die Karte als Ganzes: Symbole zählen (2–10), ein grosses Symbol (Ass), Bild (Bube, Dame, König) oder Rückseite (verdeckt, wird erst nach dem Aufdecken gezählt).
 - **KI-Kontrolle:** Zusätzlich liest ein KI-Modell die Kartenecken. Beide Ergebnisse stimmen pro Karte ab. Weil die Ecken der ganzen Karte zugeordnet werden, zählt jede Karte genau einmal.
-- **Jede Karte nur einmal:** Eine Karte zählt erst, wenn sie mehrere Bilder lang sicher gelesen wurde. Eine kurz verdeckte (Hand darüber) oder leicht verschobene Karte wird nicht doppelt gezählt.
+- **Jede Karte nur einmal:** Eine Karte zählt erst, wenn sie mehrere Bilder lang sicher gelesen wurde. Eine kurz verdeckte (Hand darüber), leicht verschobene oder kurz verlorene Karte wird nicht doppelt gezählt (gleiche Stelle und gleicher Wert in derselben Runde ergeben dieselbe Karte).
+- **Bildschirm-Kontrolle:** Während die App das Livebild zählt, nimmt sie alle 1,5–3 Sekunden ein scharfes Kontrollbild desselben Ausschnitts auf (bis 4K). Kann das Gerät das nicht, liest sie das Bild, das auf dem Bildschirm zu sehen ist. Das Kontrollbild wird mit dem Gezählten verglichen:
+  - Verpasste Karten holt die App nach (eine Karte, die nur im Kontrollbild lesbar ist, zählt nach der zweiten Sichtung).
+  - Falsch gelesene Karten korrigiert sie, wenn zwei Kontrollbilder übereinstimmen.
+  - Karten ohne sichtbaren Umriss (z. B. überlappend) erkennt sie an ihren zwei Ecken.
+  - Was auch im Kontrollbild unklar bleibt, wird **rot** markiert und angesagt („Platz 2: Karte prüfen.“). Ein roter Kreis mit Rang („7?“) zeigt eine Karte, die nur an einer Ecke erkannt wurde. Antippen zählt sie.
 - **Schräger Blick:** Ein Lagesensor misst die Neigung des Handys. Die App gleicht sie anhand der Karten selbst fein ab.
 - **Automatischer Fokus** auf die Karten (neue Karten zuerst), ohne Tippen.
 - **Score, realer Score, Restdecks, Einsatz-Empfehlung (TC − 1 Einheiten) und Vorteil**
@@ -33,6 +38,9 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 | Grün | Karte gezählt |
 | Gelb | Karte wird noch geprüft |
 | Grau | verdeckte Karte (zählt nach dem Aufdecken) |
+| Rot | unklar, auch im Kontrollbild: antippen und Rang wählen |
+| Gestrichelt | nur an den Ecken erkannt (Umriss verdeckt) |
+| Roter Kreis „7?“ | Hinweis: hier liegt vermutlich eine nicht erkannte Karte, antippen zählt sie |
 
 Ist der Tisch etwa 2,5 Sekunden leer, beginnt eine neue Runde. Die App sagt dann die Einsatz-Empfehlung an.
 
@@ -44,7 +52,7 @@ Ist der Tisch etwa 2,5 Sekunden leer, beginnt eine neue Runde. Die App sagt dann
 | ＋ | Karte von Hand eintragen |
 | ⏸ | Pause |
 | ⟲ | Neuer Shoe (nach dem Mischen) |
-| ⚙ | Decks, Plätze, Standort des Handys, Tisch einrichten, Ansagen, KI-Kontrolle, Objektiv |
+| ⚙ | Decks, Plätze, Standort des Handys, Tisch einrichten, Ansagen, KI-Kontrolle, Bildschirm-Kontrolle, Objektiv |
 | 💡 | Licht |
 
 ## Strategie-Regeln
@@ -59,7 +67,7 @@ Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach S
 - `core/CardFinder.kt` – Ganzkarten-Erkennung (Umriss, Entzerrung, Lesen), ohne KI-Modell
 - `core/TableView.kt` – Schräglage: Bildpunkte → Tisch-Koordinaten, Feinabgleich der Neigung
 - `core/Fusion.kt` – Ganzkarte + KI-Eckenlesung zusammenführen
-- `core/TableTracker.kt` – Karten verfolgen, jede genau einmal zählen
+- `core/TableTracker.kt` – Karten verfolgen, jede genau einmal zählen, Kontrollbild einarbeiten
 - `core/TableLayout.kt` – halbrunder Tisch mit Plätzen
 - `core/Round.kt`, `core/Strategy.kt` – Hände, Vorschläge
 - `core/Readout.kt` – Sätze für die Sprachausgabe

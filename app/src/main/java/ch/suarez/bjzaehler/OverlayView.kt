@@ -23,7 +23,11 @@ import kotlin.math.min
  */
 class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
-    class CardMark(val id: Long, val quad: Quad, val label: String, val state: Int)
+    /** state: 0 = wird geprüft, 1 = gezählt, 2 = verdeckt, 3 = Problem (unklar). dashed = nur aus KI-Ecken. */
+    class CardMark(val id: Long, val quad: Quad, val label: String, val state: Int, val dashed: Boolean = false)
+
+    /** Hinweis aus dem Kontrollbild: hier ist eine Karte, die nicht erkannt wurde (antippen = zählen). */
+    class HintMark(val at: Pt, val label: String, val size: Float)
 
     /** Beschriftung an einer Bildposition: kleine Zeile oben, grosses Wort in Farbe. */
     class Chip(val at: Pt, val small: String?, val big: String, val color: Int, val darkText: Boolean)
@@ -37,6 +41,7 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         val chips: List<Chip>,
         val setup: Boolean,
         val activeSeats: Set<Int>,
+        val hints: List<HintMark> = emptyList(),
     )
 
     private val d = resources.displayMetrics.density
@@ -45,6 +50,11 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private val paintCounted = stroke(Color.rgb(76, 208, 125), 2.5f)
     private val paintPending = stroke(Color.rgb(255, 210, 80), 1.5f)
     private val paintDown = stroke(Color.argb(200, 170, 170, 170), 1.5f)
+    private val paintProblem = stroke(Color.rgb(255, 70, 70), 3f)
+    private val paintHint = stroke(Color.rgb(255, 70, 70), 2f).apply {
+        pathEffect = DashPathEffect(floatArrayOf(8f * d, 6f * d), 0f)
+    }
+    private val dashEffect = DashPathEffect(floatArrayOf(7f * d, 5f * d), 0f)
     private val arcPaint = stroke(Color.argb(120, 255, 255, 255), 1.2f)
     private val arcActive = stroke(Color.argb(210, 230, 180, 80), 2f)
     private val dealerPaint = stroke(Color.argb(170, 230, 180, 80), 1.5f).apply {
@@ -90,11 +100,12 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
 
     fun clear() {
         val s = snap ?: return
-        snap = Snapshot(s.imgW, s.imgH, s.view, s.layout, emptyList(), emptyList(), s.setup, emptySet())
+        snap = Snapshot(s.imgW, s.imgH, s.view, s.layout, emptyList(), emptyList(), s.setup, emptySet(), emptyList())
         invalidate()
     }
 
-    private fun mapping(): Triple<Float, Float, Float>? {
+    /** (Massstab, Versatz x, Versatz y): View = Bild * Massstab + Versatz. */
+    fun mapping(): Triple<Float, Float, Float>? {
         val s = snap ?: return null
         if (s.imgW == 0 || s.imgH == 0 || width == 0 || height == 0) return null
         val scale = max(width.toFloat() / s.imgW, height.toFloat() / s.imgH)
@@ -121,6 +132,14 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         return s.cards.firstOrNull { it.quad.expanded(12f).contains(pt) }?.id
     }
 
+    /** Hinweis unter dem Finger (Index), oder null. */
+    fun hintAt(x: Float, y: Float): Int? {
+        val s = snap ?: return null
+        val p = viewToImage(x, y) ?: return null
+        val i = s.hints.indexOfFirst { kotlin.math.hypot(it.at.x - p.first, it.at.y - p.second) < it.size * 0.6f }
+        return if (i >= 0) i else null
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val s = snap ?: return
@@ -138,7 +157,20 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             path.reset()
             c.quad.p.forEachIndexed { i, p -> if (i == 0) path.moveTo(vx(p.x), vy(p.y)) else path.lineTo(vx(p.x), vy(p.y)) }
             path.close()
-            canvas.drawPath(path, if (c.state == 1) paintCounted else if (c.state == 2) paintDown else paintPending)
+            val paint = when (c.state) {
+                1 -> paintCounted
+                2 -> paintDown
+                3 -> paintProblem
+                else -> paintPending
+            }
+            if (c.dashed) {
+                val old = paint.pathEffect
+                paint.pathEffect = dashEffect
+                canvas.drawPath(path, paint)
+                paint.pathEffect = old
+            } else {
+                canvas.drawPath(path, paint)
+            }
             // Rang-Etikett an der obersten Ecke
             val top = c.quad.p.minByOrNull { it.y }!!
             val tw = labelText.measureText(c.label)
@@ -147,6 +179,17 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             val ly = vy(top.y) - 4f * d
             canvas.drawRoundRect(RectF(lx - pad, ly - labelText.textSize - pad / 2, lx + tw + pad, ly + pad), 4f * d, 4f * d, labelBg)
             canvas.drawText(c.label, lx, ly - 1f * d, labelText)
+        }
+
+        // Hinweise aus dem Kontrollbild (nicht erkannte Karten)
+        for (hm in s.hints) {
+            val r = hm.size * sc * 0.45f
+            val cx = vx(hm.at.x)
+            val cy = vy(hm.at.y)
+            canvas.drawCircle(cx, cy, r, paintHint)
+            val tw = labelText.measureText(hm.label)
+            canvas.drawRoundRect(RectF(cx - tw / 2 - 3 * d, cy - labelText.textSize / 2 - 3 * d, cx + tw / 2 + 3 * d, cy + labelText.textSize / 2 + 3 * d), 4 * d, 4 * d, labelBg)
+            canvas.drawText(hm.label, cx - tw / 2, cy + labelText.textSize * 0.36f, labelText)
         }
 
         // Vorschläge / Hand-Werte
