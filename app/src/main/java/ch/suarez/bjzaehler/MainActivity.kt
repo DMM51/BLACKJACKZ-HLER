@@ -25,7 +25,6 @@ import ch.suarez.bjzaehler.core.PlayGame
 import ch.suarez.bjzaehler.core.PlayGuide
 import ch.suarez.bjzaehler.core.Rank
 import ch.suarez.bjzaehler.core.Target
-import ch.suarez.bjzaehler.core.VoiceCmd
 import ch.suarez.bjzaehler.core.VoiceParser
 import ch.suarez.bjzaehler.core.Readout
 import com.google.android.material.button.MaterialButton
@@ -185,54 +184,21 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         if (fatal) onListening(false)
     }
 
-    /** Erkannter Satz: die erste Vermutung nehmen, aus der sich Befehle lesen lassen. */
+    /** Erkannter Satz: nur Karten zählen (die erste Vermutung, in der Karten vorkommen). */
     override fun onHeard(alternatives: List<String>) {
-        val cmds = alternatives.asSequence().map { VoiceParser.parse(it) }.firstOrNull { it.isNotEmpty() }
-        if (cmds == null) {
+        val ranks = alternatives.asSequence().map { VoiceParser.parse(it) }.firstOrNull { it.isNotEmpty() }
+        if (ranks == null) {
             showVoice("🎤 «${alternatives.first()}» ?", 1800)
             return
         }
         val done = ArrayList<String>()
-        for (c in cmds) {
-            when (c) {
-                is VoiceCmd.Card -> {
-                    val t = game.target
-                    game.add(c.rank)
-                    done += "${if (c.rank == Rank.ACE) "A" else c.rank.points.toString()} → ${place(t)}"
-                }
-                VoiceCmd.Next -> {
-                    if (game.target.isDealer) done += "Dealer ist dran" else {
-                        game.next()
-                        done += "weiter → ${place(game.target)}"
-                    }
-                }
-                VoiceCmd.Done -> {
-                    if (game.dealerDone || game.allBusted || (game.target.isDealer && game.dealer.size >= 2)) {
-                        game.newRound()
-                        done += "Runde fertig"
-                    } else if (game.target.isDealer) {
-                        done += "Dealer braucht noch Karten"
-                    } else {
-                        game.next()
-                        done += "fertig → ${place(game.target)}"
-                    }
-                }
-                VoiceCmd.Split -> done += if (game.split()) "Split" else "Split geht hier nicht"
-                VoiceCmd.Undo -> if (game.undo()) done += "zurück"
-                VoiceCmd.Dealer -> {
-                    game.select(Target.Dealer)
-                    done += "Dealer"
-                }
-                is VoiceCmd.Seat -> if (c.n <= game.seats) {
-                    game.select(Target(c.n - 1))
-                    done += "Platz ${c.n}"
-                }
-            }
+        for (r in ranks) {
+            val t = game.target
+            game.add(r)
+            done += "${if (r == Rank.ACE) "A" else r.points.toString()} → ${place(t)}"
         }
-        if (done.isNotEmpty()) {
-            showVoice("🎤 " + done.joinToString(" · "), 2500)
-            changed()
-        }
+        showVoice("🎤 " + done.joinToString(" · "), 2500)
+        changed()
     }
 
     private fun place(t: Target): String = when {

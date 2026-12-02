@@ -29,7 +29,7 @@ object PlayGuide {
     const val RAISE_FROM = 3
 
     /**
-     * @param voice  Spracheingabe aktiv: Anweisungen nennen die Sprachbefehle ("sagen", «weiter», «fertig»)
+     * @param voice  Spracheingabe aktiv: Karten werden gesagt statt eingegeben
      */
     fun of(g: PlayGame, en: Boolean = false, unitFr: Int = 0, voice: Boolean = false): Guide {
         val gd = build(g, en, unitFr)
@@ -37,14 +37,8 @@ object PlayGuide {
         return gd.copy(main = spoken(gd.main), hint = gd.hint?.let { spoken(it) })
     }
 
-    /** Anweisung für die Spracheingabe umschreiben. */
-    private fun spoken(s: String): String = s
-        .replace("⏭ neue Runde", "«fertig» = neue Runde")
-        .replace("dann ➜ zum nächsten Platz", "dann «weiter»")
-        .replace("➜ zum nächsten Platz", "«weiter»")
-        .replace("dann ➜", "dann «weiter»")
-        .replace("Split drücken", "«Split» sagen")
-        .replace("eingeben", "sagen")
+    /** Anweisung für die Spracheingabe: Karten sagen statt eingeben (alles andere bleibt per Knopf). */
+    private fun spoken(s: String): String = s.replace("eingeben", "sagen")
 
     private fun build(g: PlayGame, en: Boolean, unitFr: Int): Guide {
         val c = g.counter

@@ -1,20 +1,8 @@
 package ch.suarez.bjzaehler.core
 
-/** Ein gesprochener Befehl. */
-sealed class VoiceCmd {
-    data class Card(val rank: Rank) : VoiceCmd()
-    data class Seat(val n: Int) : VoiceCmd()
-    object Next : VoiceCmd()
-    object Done : VoiceCmd()
-    object Split : VoiceCmd()
-    object Undo : VoiceCmd()
-    object Dealer : VoiceCmd()
-}
-
 /**
- * Wandelt erkannte Sprache in Befehle um: Kartenwerte ("sieben", "7", "Bube", "Ass"),
- * mehrere hintereinander ("sieben acht zehn" oder "78"), dazu "weiter", "fertig", "Split",
- * "zurück", "Dealer" und "Platz 3".
+ * Wandelt erkannte Sprache in Karten um: "sieben", "7", "Bube", "Dame", "König", "Ass",
+ * auch mehrere hintereinander ("sieben acht zehn" oder "78"). Andere Wörter werden ignoriert.
  */
 object VoiceParser {
 
@@ -34,17 +22,6 @@ object VoiceParser {
         "bild" to Rank.TEN,
         "ass" to Rank.ACE, "as" to Rank.ACE, "ace" to Rank.ACE, "eins" to Rank.ACE, "elf" to Rank.ACE,
     )
-
-    private val seatNumbers = mapOf(
-        "eins" to 1, "einer" to 1, "zwei" to 2, "zwo" to 2, "drei" to 3, "vier" to 4,
-        "fuenf" to 5, "funf" to 5, "sechs" to 6, "sieben" to 7,
-    )
-
-    private val next = setOf("weiter", "stehen", "steh", "stehe", "stand", "naechster", "naechste", "stopp", "stop", "bleiben", "bleibe", "next")
-    private val done = setOf("fertig", "ende", "done", "finish")
-    private val split = setOf("split", "splitten", "splitte", "splitt", "teilen", "teile")
-    private val undo = setOf("zurueck", "rueckgaengig", "undo", "falsch")
-    private val dealer = setOf("dealer", "dieler", "diller", "bank", "croupier")
 
     fun normalize(text: String): List<String> {
         val s = text.lowercase()
@@ -76,31 +53,11 @@ object VoiceParser {
         return out
     }
 
-    fun parse(text: String): List<VoiceCmd> {
-        val toks = normalize(text)
-        val out = ArrayList<VoiceCmd>()
-        var i = 0
-        while (i < toks.size) {
-            val t = toks[i]
-            // "Platz 3" / "Platz drei"
-            if (t == "platz" && i + 1 < toks.size) {
-                val n = toks[i + 1].toIntOrNull() ?: seatNumbers[toks[i + 1]]
-                if (n != null && n in 1..PlayGame.MAX_SEATS) {
-                    out += VoiceCmd.Seat(n)
-                    i += 2
-                    continue
-                }
-            }
-            when {
-                t in next -> out += VoiceCmd.Next
-                t in done -> out += VoiceCmd.Done
-                t in split -> out += VoiceCmd.Split
-                t in undo -> out += VoiceCmd.Undo
-                t in dealer -> out += VoiceCmd.Dealer
-                t.all { it.isDigit() } -> digits(t).forEach { out += VoiceCmd.Card(it) }
-                else -> cards[t]?.let { out += VoiceCmd.Card(it) }
-            }
-            i++
+    /** Alle Karten im Satz, in der gesagten Reihenfolge. */
+    fun parse(text: String): List<Rank> {
+        val out = ArrayList<Rank>()
+        for (t in normalize(text)) {
+            if (t.all { it.isDigit() }) out += digits(t) else cards[t]?.let { out += it }
         }
         return out
     }

@@ -21,16 +21,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 3. Karten eingeben: auf der Tastatur drücken (2–9, 10/B, A) **oder ansagen** (🎤). Die Karte geht an den gelb markierten Platz und zählt sofort.
 
 ## Spracheingabe 🎤
-🎤 antippen (der Knopf wird gelb), dann einfach die Karten sagen: «sieben», «Bube», «Dame», «König», «Ass», «zehn». Mehrere hintereinander gehen auch («sieben acht zehn»). Die Karten gehen der Reihe nach an die spielenden Plätze, dann an den Dealer, dann die zweite Runde. Danach bleibt die Auswahl beim Spieler, bis er «weiter» sagt (oder 21 hat oder überkauft ist), zuletzt kommt der Dealer.
-
-| Sagen | Wirkung |
-|---|---|
-| Zahl oder Bild | Karte für den markierten Platz |
-| «weiter» / «stehen» | nächster Spieler |
-| «fertig» | Spieler fertig → nächster; ist der Dealer fertig → neue Runde |
-| «Split» | Paar teilen |
-| «zurück» | letzten Schritt zurücknehmen |
-| «Platz 3» / «Dealer» | Auswahl wechseln |
+🎤 antippen (der Knopf wird gelb), dann einfach die Karten sagen: «sieben», «zehn», «Bube», «Dame», «König», «Ass». Mehrere hintereinander gehen auch («sieben acht zehn»). Die Karten gehen der Reihe nach an die spielenden Plätze, dann an den Dealer, dann die zweite Runde, wie beim Tippen. Alles andere (➜, Split, ⏭ …) bleibt per Knopf.
 
 Die App hört zu, bis 🎤 wieder angetippt wird. Solange sie zuhört, ist der Medienton stumm, sonst piept Android bei jedem Satz. Ohne Internet braucht sie das deutsche Offline-Sprachpaket (Google-Einstellungen → Spracheingabe).
 
@@ -74,7 +65,7 @@ Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach S
 ## Projektaufbau
 - `core/PlayGame.kt` – Tisch, Plätze, Hände, Austeil-Reihenfolge, Split, Rückgängig, Ergebnis
 - `core/PlayGuide.kt` – Anleitung: was der Spieler jetzt tun muss
-- `core/VoiceParser.kt`, `VoiceInput.kt` – Spracheingabe (Wörter → Karten und Befehle, Android-Spracherkennung)
+- `core/VoiceParser.kt`, `VoiceInput.kt` – Spracheingabe (Wörter → Karten, Android-Spracherkennung)
 - `core/Strategy.kt` – Basic Strategy und Abweichungen
 - `core/CardCounter.kt` – Hi-Lo: Score, realer Score, Restdecks, Einsatz, Vorteil
 - `MainActivity.kt`, `PlayTableView.kt` – Bildschirm, Tisch, Tastatur, Einstellungen

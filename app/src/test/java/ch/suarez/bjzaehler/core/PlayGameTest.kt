@@ -236,7 +236,7 @@ class PlayGuideTest {
 
 class VoiceParserTest {
 
-    private fun cards(s: String) = VoiceParser.parse(s).filterIsInstance<VoiceCmd.Card>().map { it.rank }
+    private fun cards(s: String) = VoiceParser.parse(s)
 
     @Test
     fun numbersAndWords() {
@@ -248,29 +248,16 @@ class VoiceParserTest {
         assertEquals(listOf(Rank.TEN, Rank.TEN, Rank.TEN, Rank.ACE), cards("Bube, Dame, König, Ass"))
         assertEquals(listOf(Rank.FIVE, Rank.TWO), cards("fünf zwo"))
         assertEquals(listOf(Rank.ACE), cards("11"))
-        assertEquals(emptyList<Rank>(), cards("hallo"))
-    }
-
-    @Test
-    fun commands() {
-        assertEquals(listOf(VoiceCmd.Next), VoiceParser.parse("weiter"))
-        assertEquals(listOf(VoiceCmd.Next), VoiceParser.parse("Stehen"))
-        assertEquals(listOf(VoiceCmd.Done), VoiceParser.parse("fertig"))
-        assertEquals(listOf(VoiceCmd.Split), VoiceParser.parse("Split"))
-        assertEquals(listOf(VoiceCmd.Undo), VoiceParser.parse("zurück"))
-        assertEquals(listOf(VoiceCmd.Seat(3)), VoiceParser.parse("Platz drei"))
-        assertEquals(listOf(VoiceCmd.Seat(2), VoiceCmd.Card(Rank.NINE)), VoiceParser.parse("Platz 2 neun"))
-        assertEquals(listOf(VoiceCmd.Card(Rank.SIX), VoiceCmd.Next), VoiceParser.parse("6 weiter"))
+        // andere Wörter zählen nicht
+        assertEquals(emptyList<Rank>(), cards("hallo weiter fertig"))
     }
 
     @Test
     fun voiceGuide() {
         val g = PlayGame(seats = 1)
         g.add(Rank.TEN)
-        val s = PlayGuide.of(g, voice = true)
-        assertTrue(s.main.contains("sagen"))
+        assertTrue(PlayGuide.of(g, voice = true).main.contains("sagen"))
         listOf(Rank.SIX, Rank.SIX).forEach { g.add(it) }
-        val t = PlayGuide.of(g, voice = true)
-        assertTrue(t.hint!!.contains("«weiter»"))
+        assertTrue(PlayGuide.of(g, voice = true).hint!!.contains("➜"))
     }
 }
