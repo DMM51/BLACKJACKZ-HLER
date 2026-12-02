@@ -265,22 +265,54 @@ class TableTracker(
         cands.sortBy { it.d }
         val usedO = BooleanArray(obs.size)
         val usedC = BooleanArray(cards.size)
-        val touched = ArrayList<TableCard>()
+        val matchOf = IntArray(obs.size) { -1 }
         for (c in cands) {
             if (usedO[c.oi] || usedC[c.ci]) continue
             usedO[c.oi] = true
             usedC[c.ci] = true
-            cards[c.ci].observe(obs[c.oi], now, weight, check)
-            touched += cards[c.ci]
+            matchOf[c.oi] = c.ci
+        }
+        // Überlappende Karten: die älteste (schon vorher gesehene) liegt unten, neuere oben
+        val chosen = obs.mapIndexed { oi, o -> resolveStack(o, oi, obs, matchOf) }
+        val touched = ArrayList<TableCard>()
+        for ((oi, ci) in matchOf.withIndex()) {
+            if (ci < 0) continue
+            cards[ci].observe(chosen[oi], now, weight, check)
+            touched += cards[ci]
         }
         for ((oi, o) in obs.withIndex()) {
             if (usedO[oi]) continue
-            val t = TableCard(nextId++, o, now)
-            t.observe(o, now, weight, check)
+            val t = TableCard(nextId++, chosen[oi], now)
+            t.observe(chosen[oi], now, weight, check)
             cards += t
             touched += t
         }
         return touched
+    }
+
+    /**
+     * Welche Stimmen gelten für eine Karte aus einer Gruppe überlappender Karten?
+     * Unten liegt die Karte, die schon am längsten verfolgt wird: Sie bekommt die Lesung ohne
+     * die verdeckten Stellen (schwach gewichtet, gezählt wurde sie meist schon vorher).
+     * Oben liegt die neuere Karte: Sie ist ganz sichtbar.
+     */
+    private fun resolveStack(o: CardObs, oi: Int, obs: List<CardObs>, matchOf: IntArray): CardObs {
+        if (o.group < 0 || o.votesBelow == null) return o
+        val members = obs.indices.filter { obs[it].group == o.group }
+        val ages = members.map { m -> if (matchOf[m] >= 0) cards[matchOf[m]].firstSeen else Long.MAX_VALUE }
+        val myAge = ages[members.indexOf(oi)]
+        val oldest = ages.minOrNull() ?: Long.MAX_VALUE
+        val allNew = ages.all { it == Long.MAX_VALUE }
+        fun scaled(v: List<Pair<Rank, Float>>, f: Float) = v.map { it.first to it.second * f }
+        return when {
+            allNew -> {
+                // noch keine Vorgeschichte: nur zählen, was beide Annahmen gleich lesen
+                val agree = o.votes.filter { (r, _) -> o.votesBelow.any { it.first.valueClass == r.valueClass } }
+                o.copy(votes = scaled(agree, 0.6f))
+            }
+            myAge == oldest && members.count { ages[members.indexOf(it)] == oldest } == 1 -> o.copy(votes = scaled(o.votesBelow, 0.6f))
+            else -> o
+        }
     }
 
     private fun evaluate(touched: List<TableCard>, now: Long, events: MutableList<TableEvent>, check: Boolean) {

@@ -15,6 +15,9 @@ data class CardObs(
     val votes: List<Pair<Rank, Float>>,
     /** Nur aus zwei KI-Ecken erschlossen (kein ganzer Umriss sichtbar). */
     val fromCorners: Boolean = false,
+    /** Überlappende Karten: Stimmen, falls die Karte unten liegt, und Gruppen-Nummer (-1 = einzeln). */
+    val votesBelow: List<Pair<Rank, Float>>? = null,
+    val group: Int = -1,
 ) {
     /** Dieselbe Beobachtung in anderen Bildkoordinaten: x' = x * s + dx (Tisch-Position neu). */
     fun mapped(s: Float, dx: Float, dy: Float, view: TableView?): CardObs {
@@ -34,24 +37,52 @@ object Fusion {
     /** Unter diesem Gewicht wird eine Stimme ignoriert. */
     const val MIN_VOTE = 0.3f
 
-    fun combine(cards: List<FoundCard>, pips: List<Pip>?, view: TableView?): List<CardObs> = cards.map { c ->
-        val votes = ArrayList<Pair<Rank, Float>>(2)
-        if (c.read.side == CardSide.UP) {
-            val r = c.read.rank
-            if (r != null && c.read.conf >= MIN_VOTE) votes += r to c.read.conf
-            if (pips != null) {
-                val area = c.quad.expanded(c.longSide * 0.04f)
-                val inside = pips.filter { area.contains(Pt(it.box.cx, it.box.cy)) }
-                if (inside.isNotEmpty()) {
+    fun combine(cards: List<FoundCard>, pips: List<Pip>?, view: TableView?): List<CardObs> {
+        // Jede KI-Ecke gehört zu der Karte, in deren Ecke sie liegt (bei überlappenden Karten
+        // liegt sie in mehreren Umrissen, aber nur in der Ecke einer Karte)
+        val assigned = HashMap<Int, MutableList<Pip>>()
+        if (pips != null) {
+            for (p in pips) {
+                val pc = Pt(p.box.cx, p.box.cy)
+                var bestI = -1
+                var bestD = Float.MAX_VALUE
+                for ((i, c) in cards.withIndex()) {
+                    if (c.read.side != CardSide.UP) continue
+                    if (!c.quad.expanded(c.longSide * 0.04f).contains(pc)) continue
+                    val d = c.quad.p.minOf { it.dist(pc) } / c.longSide
+                    if (d < bestD) {
+                        bestD = d
+                        bestI = i
+                    }
+                }
+                if (bestI >= 0 && (cards[bestI].group < 0 || bestD < 0.35f)) assigned.getOrPut(bestI) { ArrayList() } += p
+            }
+        }
+        return cards.mapIndexed { i, c ->
+            val votes = ArrayList<Pair<Rank, Float>>(2)
+            var below: ArrayList<Pair<Rank, Float>>? = null
+            if (c.read.side == CardSide.UP) {
+                val r = c.read.rank
+                if (r != null && c.read.conf >= MIN_VOTE) votes += r to c.read.conf
+                if (c.below != null) {
+                    below = ArrayList()
+                    val br = c.below.rank
+                    if (br != null && c.below.side == CardSide.UP && c.below.conf >= MIN_VOTE) below += br to c.below.conf
+                }
+                val inside = assigned[i]
+                if (!inside.isNullOrEmpty()) {
                     // Stimmen je Rang (zwei Ecken mit gleichem Rang = sicherer)
                     val byRank = inside.groupBy { it.rank }
                     val best = byRank.maxByOrNull { (_, l) -> l.sumOf { it.score.toDouble() } }!!
                     val score = (best.value.maxOf { it.score } + if (best.value.size >= 2) 0.25f else 0f).coerceAtMost(1f)
-                    if (score >= MIN_VOTE) votes += best.key to score * 0.9f
+                    if (score >= MIN_VOTE) {
+                        votes += best.key to score * 0.9f
+                        below?.add(best.key to score * 0.9f)
+                    }
                 }
             }
+            CardObs(c.quad, view?.toTable(c.quad.center), c.longSide, c.read.side, votes, votesBelow = below, group = c.group)
         }
-        CardObs(c.quad, view?.toTable(c.quad.center), c.longSide, c.read.side, votes)
     }
 
     /**

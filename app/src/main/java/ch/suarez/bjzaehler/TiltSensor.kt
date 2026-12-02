@@ -46,8 +46,11 @@ class TiltSensor(context: Context) : SensorEventListener {
         if (n < 1f) return
         // Rückkamera schaut entlang -z: Neigung unter die Waagrechte = asin(z / g)
         pitchDeg = Math.toDegrees(asin((g[2] / n).coerceIn(-1f, 1f).toDouble())).toFloat()
-        // Hochformat: kurze Geräteachse (x) liegt waagrecht, wenn das Handy nicht schief steht
-        rollDeg = Math.toDegrees(asin((g[0] / n).coerceIn(-1f, 1f).toDouble())).toFloat()
+        // Seitliche Neigung im Hochformat: Drehung in der Bildschirmebene (x = kurze Achse).
+        // + = Handy gegen den Uhrzeigersinn gedreht = Bild erscheint im Uhrzeigersinn gedreht.
+        if (kotlin.math.abs(g[0]) + kotlin.math.abs(g[1]) > 0.5f) {
+            rollDeg = Math.toDegrees(kotlin.math.atan2(g[0].toDouble(), g[1].toDouble())).toFloat()
+        }
         valid = true
     }
 

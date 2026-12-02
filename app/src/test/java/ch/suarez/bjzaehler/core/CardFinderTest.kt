@@ -66,3 +66,55 @@ class CardFinderTest {
         assertEquals("sicher falsch gelesen", 0, wrong)
     }
 }
+
+/** Leicht überlappende Karten (Casino-Stil) und seitlich geneigtes Handy. */
+class OverlapAndRollTest {
+    private fun load(n: String): Pair<ArgbImage, Float> {
+        val io = Class.forName("javax.imageio.ImageIO")
+        val img = io.getMethod("read", java.io.InputStream::class.java).invoke(null, javaClass.getResourceAsStream("/scenes/scene_$n.jpg"))!!
+        val w = img.javaClass.getMethod("getWidth").invoke(img) as Int
+        val h = img.javaClass.getMethod("getHeight").invoke(img) as Int
+        val px = img.javaClass.getMethod(
+            "getRGB", Int::class.java, Int::class.java, Int::class.java, Int::class.java, IntArray::class.java, Int::class.java, Int::class.java,
+        ).invoke(img, 0, 0, w, h, null, 0, w) as IntArray
+        val json = javaClass.getResourceAsStream("/scenes/scene_$n.json")!!.bufferedReader().readText()
+        return ArgbImage(w, h, px) to Regex("\"tilt\": ([0-9.]+)").find(json)!!.groupValues[1].toFloat()
+    }
+
+    @Test
+    fun overlappingCardsAreSeparated() {
+        val (img, pitch) = load("4003")
+        val f = CardFinder()
+        repeat(2) { f.find(img, TableView.of(img.w, img.h, pitch)) } // Kartengrösse lernen
+        val cards = f.find(img, TableView.of(img.w, img.h, pitch))
+        fun at(x: Float, y: Float) = cards.minByOrNull { kotlin.math.hypot(it.quad.center.x - x, it.quad.center.y - y) }
+            ?.takeIf { kotlin.math.hypot(it.quad.center.x - x, it.quad.center.y - y) < it.longSide * 0.4f }
+        // drei Paare, je eine Karte leicht über der anderen
+        assertTrue("überlappende Karten gefunden: ${cards.count { it.group >= 0 }}", cards.count { it.group >= 0 } >= 6)
+        // die oberen Karten werden ganz gelesen
+        assertEquals(Rank.THREE, at(929f, 934f)?.read?.rank)
+        assertEquals(Rank.TWO, at(585f, 990f)?.read?.rank)
+        assertEquals(Rank.TEN, at(236f, 953f)?.read?.rank?.valueClass)
+    }
+
+    @Test
+    fun rollIsCalibrated() {
+        // Karten auf dem Tisch, Handy 40° geneigt und 20° zur Seite gedreht
+        val truth = TableView.of(1080, 1920, 40f, rollDeg = 20f)
+        val quads = listOf(Pt(-0.2f, 1.2f), Pt(0.1f, 1.0f), Pt(0.25f, 1.4f), Pt(-0.05f, 1.6f)).mapIndexed { i, c ->
+            val a = i * 0.5f
+            val hw = 0.0315f
+            val hl = 0.044f
+            val ca = kotlin.math.cos(a)
+            val sa = kotlin.math.sin(a)
+            Quad(
+                listOf(Pt(-hw, -hl), Pt(hw, -hl), Pt(hw, hl), Pt(-hw, hl)).map { p ->
+                    truth.toImage(c.x + p.x * ca - p.y * sa, c.y + p.x * sa + p.y * ca)!!
+                },
+            )
+        }
+        val cal = TableView.calibrate(TableView.of(1080, 1920, 48f), quads)
+        assertEquals(20f, cal.rollDeg, 1.5f)
+        assertEquals(40f, cal.pitchDeg, 1.5f)
+    }
+}

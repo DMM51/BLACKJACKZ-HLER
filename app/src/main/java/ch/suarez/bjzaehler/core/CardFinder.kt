@@ -26,8 +26,20 @@ data class CardRead(
     val plaus: Float = 0f,
 )
 
-/** Eine ganze Karte im Bild: Umriss (4 Ecken, volle Auflösung) und Inhalt. */
-data class FoundCard(val quad: Quad, val longSide: Float, val read: CardRead)
+/**
+ * Eine ganze Karte im Bild: Umriss (4 Ecken, volle Auflösung) und Inhalt.
+ * @param partial teilweise von einer anderen Karte verdeckt (aus überlappenden Karten erschlossen)
+ */
+data class FoundCard(
+    val quad: Quad,
+    val longSide: Float,
+    val read: CardRead,
+    val partial: Boolean = false,
+    /** Gelesen unter der Annahme, dass die Karte unten liegt (verdeckte Stellen ausgelassen). */
+    val below: CardRead? = null,
+    /** Gruppe überlappender Karten (-1 = einzeln). */
+    val group: Int = -1,
+)
 
 /**
  * Findet GANZE Karten im Kamerabild und liest sie – ohne KI-Modell, nur mit Bildverarbeitung:
@@ -42,6 +54,8 @@ class CardFinder(
     /** Arbeitsgrösse (lange Bildseite) für die Flächensuche in Pixeln. */
     var segWidth: Int = 960,
 ) {
+    private var nextGroup = 0
+
     /** Geschätzte Kartenfläche (entzerrt, volle Auflösung) aus den letzten Bildern. */
     var expectedArea = 0f
         private set
@@ -63,6 +77,13 @@ class CardFinder(
     private val ink = ByteArray(warpW * warpH)
     private val clabel = IntArray(warpW * warpH)
     private val cqueue = IntArray(warpW * warpH)
+    private val vis = ByteArray(warpW * warpH)
+    private var useVis = false
+    private val integI = IntArray((warpW + 1) * (warpH + 1))
+    private val integV = IntArray((warpW + 1) * (warpH + 1))
+
+    /** Zum Testen: Meldungen der Zerlegung überlappender Karten. */
+    var debugLog: ((String) -> Unit)? = null
 
     /** Zum Testen: bekommt jede entzerrte Karte (ARGB, 120x168) mit Ergebnis. */
     var debugSink: ((IntArray, Quad, CardRead) -> Unit)? = null
@@ -73,6 +94,10 @@ class CardFinder(
 
     /** Neigung, die zuletzt am besten zu den Karten gepasst hat (Feinabgleich). */
     var calibratedPitch = Float.NaN
+        private set
+
+    /** Seitliche Neigung aus dem Feinabgleich. */
+    var calibratedRoll = Float.NaN
         private set
 
     /**
@@ -94,7 +119,8 @@ class CardFinder(
         }
         downscale(img, ds, sw, sh)
         segment(sw, sh)
-        val comps = components(sw, sh)
+        val unresolved = ArrayList<Blob2>()
+        val comps = components(sw, sh, unresolved)
 
         // Vierecke in voller Auflösung
         val quads = ArrayList<Quad>()
@@ -105,13 +131,16 @@ class CardFinder(
         }
 
         // Neigung fein abgleichen (Sensor + Brennweite sind nie ganz genau)
-        val v = if (quads.size >= 2) view.withPitch(TableView.calibratePitch(view, quads)) else view
+        val v = if (quads.size >= 2) TableView.calibrate(view, quads) else view
         calibratedPitch = v.pitchDeg
+        calibratedRoll = v.rollDeg
 
         class Cand(val q: Quad, val area: Float, val ratio: Float)
         val cands = ArrayList<Cand>()
         for (q in quads) {
             val (a, b) = TableView.sides(v, q) ?: continue
+            // auf dem Tisch muss es ein Rechteck sein (im Bild ist es bei schrägem Blick verzerrt)
+            if ((TableView.angleError(v, q) ?: 90f) > 25f) continue
             cands += Cand(q, a * b, min(a, b) / max(a, b))
         }
         // Typische Kartenfläche (auf dem Tisch überall gleich): Median der Einzelkarten
@@ -135,15 +164,311 @@ class CardFinder(
                     if (rel > 1.6f && parts.size == 1) continue // mehrere Karten als eine Fläche: nicht raten
                 }
                 val (rq, read0) = readCard(img, q, v) ?: continue
-                val longSide = max(max(q.side(0), q.side(1)), max(q.side(2), q.side(3)))
-                val shortSide = min(min(q.side(0), q.side(1)), min(q.side(2), q.side(3)))
-                // Sehr kleine Karten sind nicht sicher lesbar (Handy näher stellen oder zoomen)
-                val read = if (shortSide < MIN_READABLE_PX && read0.side == CardSide.UP) read0.copy(conf = read0.conf * 0.3f) else read0
-                out += FoundCard(rq, longSide, read)
+                out += FoundCard(rq, longSideOf(q), readable(q, read0))
+            }
+        }
+
+        // Überlappende Karten: mit bekannter Kartengrösse an den sichtbaren Ecken zerlegen
+        if (exp > 0f) {
+            for (b in unresolved) {
+                val lines = contourLines(b, sw, sh, ds)
+                debugLog?.invoke("blob ${b.pix.size}px lines=${lines?.size}")
+                if (lines == null) continue
+                val group = decompose(lines, b, ds, sw, sh, v, exp, img.w, img.h)
+                val gid = nextGroup++
+                for ((i, q) in group.withIndex()) {
+                    val others = group.filterIndexed { j, _ -> j != i }
+                    val (rq, top, below) = readCardOverlap(img, q, v, others) ?: continue
+                    out += FoundCard(rq, longSideOf(q), readable(q, top), partial = true, below = readable(q, below), group = gid)
+                }
             }
         }
         return out
     }
+
+    private fun longSideOf(q: Quad) = max(max(q.side(0), q.side(1)), max(q.side(2), q.side(3)))
+
+    /** Sehr kleine Karten sind nicht sicher lesbar (Handy näher stellen oder zoomen). */
+    private fun readable(q: Quad, r: CardRead): CardRead {
+        val size = kotlin.math.sqrt(q.area)
+        return if (size < MIN_READABLE_PX * 1.2f && r.side == CardSide.UP) r.copy(conf = r.conf * 0.3f) else r
+    }
+
+    // ------------------------------------------------------------------
+    // Überlappende Karten zerlegen
+    // ------------------------------------------------------------------
+
+    /** Gerade durch eine sichtbare Kante: Punkt, Richtung (Länge 1), Endpunkte. */
+    private class EdgeLine(val p: Pt, val d: Pt, val a: Pt, val b: Pt) {
+        val length: Float get() = a.dist(b)
+    }
+
+    /**
+     * Umriss der Fläche: Randpunkte der Reihe nach (Moore-Verfolgung), vereinfacht zu Kanten;
+     * durch die Randpunkte jeder längeren Kante wird eine Gerade gelegt (volle Auflösung).
+     */
+    private fun contourLines(b: Blob2, sw: Int, sh: Int, ds: Int): List<EdgeLine>? {
+        val lab = b.label
+        var start = Int.MAX_VALUE
+        for (i in b.pix) if (i < start) start = i
+        if (start == Int.MAX_VALUE) return null
+        val dx = intArrayOf(1, 1, 0, -1, -1, -1, 0, 1)
+        val dy = intArrayOf(0, 1, 1, 1, 0, -1, -1, -1)
+        fun fg(x: Int, y: Int) = x in 0 until sw && y in 0 until sh && labels[y * sw + x] == lab
+        fun dirOf(ddx: Int, ddy: Int): Int {
+            for (k in 0 until 8) if (dx[k] == ddx && dy[k] == ddy) return k
+            return 4
+        }
+        var px = start % sw
+        var py = start / sw
+        var bdir = 4 // links vom ersten Pixel ist Hintergrund
+        val cx = ArrayList<Int>()
+        val cy = ArrayList<Int>()
+        cx += px
+        cy += py
+        val firstB = bdir
+        val maxSteps = b.pix.size * 4 + 16
+        var steps = 0
+        while (steps++ < maxSteps) {
+            var found = false
+            for (i in 1..8) {
+                val d = (bdir + i) % 8
+                val qx = px + dx[d]
+                val qy = py + dy[d]
+                if (fg(qx, qy)) {
+                    val pd = (bdir + i - 1) % 8
+                    val bx = px + dx[pd]
+                    val by = py + dy[pd]
+                    px = qx
+                    py = qy
+                    bdir = dirOf(bx - px, by - py)
+                    found = true
+                    break
+                }
+            }
+            if (!found) break
+            if (px == start % sw && py == start / sw && bdir == firstB) break
+            cx += px
+            cy += py
+        }
+        val n = cx.size
+        if (n < 12) return null
+        val pts = (0 until n).map { Pt((cx[it] + 0.5f) * ds - 0.5f, (cy[it] + 0.5f) * ds - 0.5f) }
+        val idx = dpIndices(pts, 1.6f * ds)
+        val lines = ArrayList<EdgeLine>()
+        val xs = FloatArray(n)
+        val ys = FloatArray(n)
+        for (k in idx.indices) {
+            val i0 = idx[k]
+            val i1 = idx[(k + 1) % idx.size]
+            val m = (i1 - i0 + n) % n
+            if (pts[i0].dist(pts[i1]) < 5f * ds || m < 6) continue
+            var c = 0
+            val from = (m * 0.15f).toInt()
+            val to = m - from
+            for (j in from..to) {
+                val q = pts[(i0 + j) % n]
+                xs[c] = q.x
+                ys[c] = q.y
+                c++
+            }
+            val (lp, ld) = Geo.fitLine(xs, ys, c) ?: continue
+            fun proj(q: Pt): Pt {
+                val t = (q.x - lp.x) * ld.x + (q.y - lp.y) * ld.y
+                return Pt(lp.x + ld.x * t, lp.y + ld.y * t)
+            }
+            lines += EdgeLine(lp, ld, proj(pts[i0]), proj(pts[i1]))
+        }
+        return lines
+    }
+
+    /** Douglas-Peucker auf einem geschlossenen Linienzug; Ergebnis = Indizes der Eckpunkte. */
+    private fun dpIndices(p: List<Pt>, eps: Float): List<Int> {
+        var far = 0
+        var fd = -1f
+        for (i in p.indices) {
+            val d = p[i].dist(p[0])
+            if (d > fd) {
+                fd = d
+                far = i
+            }
+        }
+        val keep = BooleanArray(p.size)
+        fun dp(i0: Int, i1: Int) { // i0 < i1 im "abgewickelten" Index (i1 darf p.size sein = 0)
+            if (i1 - i0 < 2) return
+            var idx = -1
+            var md = -1f
+            val a = p[i0 % p.size]
+            val b = p[i1 % p.size]
+            for (i in i0 + 1 until i1) {
+                val d = Geo.distToLine(p[i % p.size], a, b)
+                if (d > md) {
+                    md = d
+                    idx = i
+                }
+            }
+            if (md > eps) {
+                keep[idx % p.size] = true
+                dp(i0, idx)
+                dp(idx, i1)
+            }
+        }
+        keep[0] = true
+        keep[far] = true
+        dp(0, far)
+        dp(far, p.size)
+        return p.indices.filter { keep[it] }
+    }
+
+    /**
+     * Zerlegt eine Fläche aus mehreren (überlappenden) Karten: An jeder sichtbaren Kartenecke
+     * (rechter Winkel auf dem Tisch) wird eine Karte bekannter Grösse angesetzt; ihre Seiten werden
+     * auf sichtbare Kanten gelegt. Behalten werden Karten, die ganz in der Fläche liegen und sie
+     * zusammen erklären.
+     */
+    private fun decompose(lines: List<EdgeLine>, b: Blob2, ds: Int, sw: Int, sh: Int, v: TableView, area: Float, imgW: Int, imgH: Int): List<Quad> {
+        if (lines.size < 5) return emptyList()
+        val cw = kotlin.math.sqrt(area * CARD_RATIO)
+        val cl = kotlin.math.sqrt(area / CARD_RATIO)
+        val lab = b.label
+
+        // Ecken = Schnittpunkte aufeinanderfolgender Kanten (runde Kartenecken fallen so weg)
+        val vertsImg = ArrayList<Pt>()
+        for (k in lines.indices) {
+            val l1 = lines[k]
+            val l2 = lines[(k + 1) % lines.size]
+            val x = Geo.intersect(l1.p, l1.d, l2.p, l2.d) ?: continue
+            // nur plausible Schnittpunkte (nahe den Kantenenden)
+            if (x.dist(l1.b) > 0.4f * max(l1.length, 8f) + 6f * ds && x.dist(l2.a) > 0.4f * max(l2.length, 8f) + 6f * ds) continue
+            vertsImg += x
+        }
+        if (vertsImg.size < 5) return emptyList()
+        val t = vertsImg.map { v.toTable(it) ?: return emptyList() }
+        val n = t.size
+        val orient = Geo.polyArea(t)
+        debugLog?.invoke("  table poly n=$n cw=$cw edges=${t.indices.map { (t[it].dist(t[(it + 1) % n]) / cw * 100).toInt() }} angles=${t.indices.map { Geo.angleAt(t, it).toInt() }}")
+
+        fun coveredImg(im: Pt): Boolean {
+            val x = (im.x / ds).toInt()
+            val y = (im.y / ds).toInt()
+            return x in 0 until sw && y in 0 until sh && labels[y * sw + x] == lab
+        }
+        fun coverage(q: Quad): Float {
+            var cov = 0
+            var tot = 0
+            for (gy in 0 until 11) for (gx in 0 until 8) {
+                val fx = 0.06f + 0.88f * gx / 7f
+                val fy = 0.06f + 0.88f * gy / 10f
+                val top = Pt(q.p[0].x + (q.p[1].x - q.p[0].x) * fx, q.p[0].y + (q.p[1].y - q.p[0].y) * fx)
+                val bot = Pt(q.p[3].x + (q.p[2].x - q.p[3].x) * fx, q.p[3].y + (q.p[2].y - q.p[3].y) * fx)
+                tot++
+                if (coveredImg(Pt(top.x + (bot.x - top.x) * fy, top.y + (bot.y - top.y) * fy))) cov++
+            }
+            return cov.toFloat() / tot
+        }
+        /** Seiten des Vierecks auf sichtbare Kanten legen, wo es eine passende gibt (+ Anzahl gelegter Seiten). */
+        fun snap(q: Quad): Pair<Quad, Int> {
+            var snapped = 0
+            val tol = 0.1f * longSideOf(q)
+            val sides = (0 until 4).map { k ->
+                val a = q.p[k]
+                val c = q.p[(k + 1) % 4]
+                val len = a.dist(c)
+                val d = Pt((c.x - a.x) / len, (c.y - a.y) / len)
+                val best = lines.filter { l ->
+                    abs(l.d.x * d.y - l.d.y * d.x) < 0.12f && // ~7°
+                        Geo.distToLine(a, l.p, l.p + l.d) < tol && Geo.distToLine(c, l.p, l.p + l.d) < tol
+                }.maxByOrNull { it.length }
+                if (best != null) {
+                    snapped++
+                    best.p to best.d
+                } else {
+                    a to d
+                }
+            }
+            val corners = (0 until 4).map { k ->
+                val s1 = sides[(k + 3) % 4]
+                val s2 = sides[k]
+                Geo.intersect(s1.first, s1.second, s2.first, s2.second) ?: return q to 0
+            }
+            for (k in 0 until 4) if (corners[k].dist(q.p[k]) > 0.2f * longSideOf(q)) return q to 0
+            return Quad(corners) to snapped
+        }
+
+        class Hyp(val quad: Quad, val center: Pt, val cov: Float, val snapped: Int)
+        val hyps = ArrayList<Hyp>()
+        for (i in 0 until n) {
+            val p = t[i]
+            val prev = t[(i + n - 1) % n]
+            val next = t[(i + 1) % n]
+            val u = prev - p
+            val w = next - p
+            val lu = kotlin.math.hypot(u.x, u.y)
+            val lw = kotlin.math.hypot(w.x, w.y)
+            if (lu < 0.15f * cw || lw < 0.15f * cw) continue
+            val turn = Geo.cross(prev, p, next)
+            if (turn * orient <= 0f) continue // nach innen geknickt: Schnittpunkt zweier Karten, keine Ecke
+            val cos = (u.x * w.x + u.y * w.y) / (lu * lw)
+            val ang = Math.toDegrees(kotlin.math.acos(cos.coerceIn(-1f, 1f).toDouble()))
+            if (ang < 65.0 || ang > 115.0) continue
+            val uh = Pt(u.x / lu, u.y / lu)
+            var wp = Pt(w.x - (w.x * uh.x + w.y * uh.y) * uh.x, w.y - (w.x * uh.x + w.y * uh.y) * uh.y)
+            val lwp = kotlin.math.hypot(wp.x, wp.y)
+            if (lwp < 1e-6f) continue
+            wp = Pt(wp.x / lwp, wp.y / lwp)
+            for ((a, bb) in listOf(cw to cl, cl to cw)) {
+                if (lu > a * 1.15f || lw > bb * 1.15f) continue
+                val ct = listOf(p, p + uh * a, p + uh * a + wp * bb, p + wp * bb)
+                val img = ct.mapNotNull { v.toImage(it.x, it.y) }
+                if (img.size < 4) continue
+                val (q, snapped) = snap(Quad(img))
+                // Eine echte Karte zeigt (teilweise) mindestens drei ihrer Seiten im Umriss
+                if (snapped < 3) continue
+                val f = coverage(q)
+                if (f < 0.88f) continue
+                val tc = v.toTable(q.center) ?: continue
+                hyps += Hyp(q, tc, f, snapped)
+            }
+        }
+        debugLog?.invoke("  hyps=${hyps.size} cov=${hyps.map { (it.cov * 100).toInt() }}")
+        if (hyps.isEmpty()) return emptyList()
+        // gleiche Karte von verschiedenen Ecken aus: nur einmal (die mit den meisten gelegten Seiten)
+        hyps.sortWith(compareByDescending<Hyp> { it.snapped }.thenByDescending { it.cov })
+        val distinct = ArrayList<Hyp>()
+        for (h in hyps) if (distinct.none { it.center.dist(h.center) < 0.22f * cw }) distinct += h
+        val cand = distinct.filter { q -> q.quad.left >= 1 && q.quad.top >= 1 && q.quad.right < imgW - 1 && q.quad.bottom < imgH - 1 }
+        if (cand.size < 2) return emptyList()
+        // Auswahl: schrittweise die Karte nehmen, die am meisten noch Unerklärtes erklärt
+        val seg = cand.map { it.quad.scaled(1f / ds, -0.5f + 0.5f / ds, -0.5f + 0.5f / ds) }
+        val pixPts = b.pix.map { Pt((it % sw).toFloat(), (it / sw).toFloat()) }
+        val inside = Array(seg.size) { k -> BooleanArray(pixPts.size) { seg[k].contains(pixPts[it]) } }
+        val explainedBy = BooleanArray(pixPts.size)
+        val picked = ArrayList<Int>()
+        while (true) {
+            var bk = -1
+            var bg = 0
+            var bs = 0f
+            for (k in seg.indices) {
+                if (k in picked) continue
+                var g = 0
+                for (i in pixPts.indices) if (inside[k][i] && !explainedBy[i]) g++
+                val score = g * (1f + 0.1f * cand[k].snapped)
+                if (score > bs) {
+                    bs = score
+                    bg = g
+                    bk = k
+                }
+            }
+            if (bk < 0 || bg < 0.15f * seg[bk].area) break
+            picked += bk
+            for (i in pixPts.indices) if (inside[bk][i]) explainedBy[i] = true
+        }
+        val explained = explainedBy.count { it }
+        debugLog?.invoke("  distinct=${distinct.size} picked=${picked.size} explained=${explained * 100 / pixPts.size}%")
+        if (picked.size < 2 || explained < 0.85f * pixPts.size) return emptyList()
+        return picked.map { cand[it].quad }
+    }
+
 
     // ------------------------------------------------------------------
     // 1. Verkleinern und Kartenpapier finden
@@ -303,7 +628,10 @@ class CardFinder(
     // ------------------------------------------------------------------
 
     /** Flächen suchen; jede viereckige Fläche ist eine Karte. Ergebnis: Viereck + zusätzliche Randbreite. */
-    private fun components(sw: Int, sh: Int): List<Pair<Quad, Float>> {
+    /** Fläche, die keine einzelne Karte ist (z. B. überlappende Karten). */
+    private class Blob2(val label: Int, val pix: IntArray)
+
+    private fun components(sw: Int, sh: Int, unresolved: MutableList<Blob2>): List<Pair<Quad, Float>> {
         val n = sw * sh
         java.util.Arrays.fill(labels, 0, n, 0)
         val minArea = max(150, (n * 0.0004f).toInt())
@@ -343,7 +671,10 @@ class CardFinder(
                 out += q to 0f
             } else if (area >= 2 * minArea) {
                 // Karten berühren sich: Fläche schrittweise schrumpfen, bis sie in Vierecke zerfällt
+                val before = out.size
                 splitByErosion(pix, qt, sw, minArea / 2, out)
+                // Überlappende Karten zerfallen so nicht: später mit bekannter Kartengrösse zerlegen
+                if (out.size == before) unresolved += Blob2(lab, pix)
             }
         }
         return out
@@ -422,9 +753,10 @@ class CardFinder(
         val qa = abs(Geo.polyArea(corners))
         if (qa < 0.86f * hullArea) return null // nicht viereckig (Hand, Arm, überlappende Karten)
         if (area < 0.82f * qa) return null // nicht ausgefüllt
+        // Bei sehr schrägem Blick sind Kartenecken im Bild spitz/stumpf; geprüft wird später auf dem Tisch
         for (i in 0 until 4) {
             val ang = Geo.angleAt(corners, i)
-            if (ang < 40f || ang > 140f) return null
+            if (ang < 22f || ang > 158f) return null
         }
         return Quad(refine(corners, bx, by, nb))
     }
@@ -523,6 +855,42 @@ class CardFinder(
         return best
     }
 
+    /**
+     * Liest eine Karte aus einer Gruppe überlappender Karten zweimal: ganz (falls sie oben liegt)
+     * und ohne die Stellen der anderen Karten (falls sie darunter liegt). Welche Annahme stimmt,
+     * entscheidet die Verfolgung: die zuletzt hingelegte Karte liegt oben.
+     */
+    private fun readCardOverlap(img: ArgbImage, q0: Quad, v: TableView, others: List<Quad>): Triple<Quad, CardRead, CardRead>? {
+        val (rq, full) = readCard(img, q0, v) ?: return null
+        if (!warpQuad(img, rq)) return Triple(rq, full, CardRead(CardSide.UP, null, 0f))
+        buildVis(rq, others)
+        useVis = true
+        val part = try {
+            classify()
+        } finally {
+            useVis = false
+        }
+        debugSink?.invoke(warp.copyOf(), rq, part)
+        return Triple(rq, full, part)
+    }
+
+    /** Sichtbarkeit in der entzerrten Karte: 0 unter den anderen Karten. */
+    private fun buildVis(q: Quad, others: List<Quad>) {
+        java.util.Arrays.fill(vis, 1.toByte())
+        val dst = listOf(Pt(0f, 0f), Pt(warpW.toFloat(), 0f), Pt(warpW.toFloat(), warpH.toFloat()), Pt(0f, warpH.toFloat()))
+        val toWarp = Homography.fromPoints(q.p, dst) ?: return
+        for (o in others) {
+            val poly = o.expanded(o.side(0) * 0.03f).p.map { toWarp.map(it) }
+            val minX = poly.minOf { it.x }.toInt().coerceIn(0, warpW - 1)
+            val maxX = poly.maxOf { it.x }.toInt().coerceIn(0, warpW - 1)
+            val minY = poly.minOf { it.y }.toInt().coerceIn(0, warpH - 1)
+            val maxY = poly.maxOf { it.y }.toInt().coerceIn(0, warpH - 1)
+            for (y in minY..maxY) for (x in minX..maxX) {
+                if (Geo.insideConvex(poly, Pt(x + 0.5f, y + 0.5f))) vis[y * warpW + x] = 0
+            }
+        }
+    }
+
     private fun warpQuad(img: ArgbImage, q: Quad): Boolean {
         val dst = listOf(Pt(0f, 0f), Pt(warpW.toFloat(), 0f), Pt(warpW.toFloat(), warpH.toFloat()), Pt(0f, warpH.toFloat()))
         val h = Homography.fromPoints(dst, q.p) ?: return false
@@ -562,9 +930,14 @@ class CardFinder(
     }
 
     /** Liest die entzerrte Karte in [warp]. */
+    /**
+     * Liest die entzerrte Karte in [warp]. Ist [useVis] gesetzt, zählen nur sichtbare Pixel
+     * ([vis] = 1); der Rest ist von einer anderen Karte verdeckt.
+     */
     private fun classify(): CardRead {
         val w = warpW
         val h = warpH
+        val masked = useVis
         // Papierweiss aus dem Kartenrand (bei Vorder- und Rückseite weiss), dann Weissabgleich
         val hist = IntArray(256)
         var total = 0
@@ -574,12 +947,13 @@ class CardFinder(
             for (x in 0 until w) {
                 val rx = x.toFloat() / w
                 val ring = (inRowBand && rx in 0.03f..0.97f) || ((rx in 0.025f..0.07f || rx in 0.93f..0.975f) && ry in 0.02f..0.98f)
-                if (!ring) continue
+                if (!ring || (masked && vis[y * w + x].toInt() == 0)) continue
                 val p = warp[y * w + x]
                 hist[max(max((p shr 16) and 0xFF, (p shr 8) and 0xFF), p and 0xFF)]++
                 total++
             }
         }
+        if (total < 50) return CardRead(CardSide.UP, null, 0f)
         var acc = 0
         var v85 = 255
         for (v in 0..255) {
@@ -595,6 +969,7 @@ class CardFinder(
         var sb = 0f
         var cnt = 0
         for (i in warp.indices) {
+            if (masked && vis[i].toInt() == 0) continue
             val p = warp[i]
             val r = (p shr 16) and 0xFF
             val g = (p shr 8) and 0xFF
@@ -611,6 +986,10 @@ class CardFinder(
         var colorful = 0
         var centerPx = 0
         for (i in warp.indices) {
+            if (masked && vis[i].toInt() == 0) {
+                ink[i] = 0
+                continue
+            }
             val p = warp[i]
             val r = ((p shr 16) and 0xFF) * gr
             val g = ((p shr 8) and 0xFF) * gg
@@ -632,37 +1011,38 @@ class CardFinder(
             }
         }
         val colorShare = if (centerPx == 0) 0f else colorful.toFloat() / centerPx
+        buildIntegrals()
 
+        /** Tintenanteil in einem Bereich (nur sichtbare Pixel); -1 = kaum sichtbar. */
         fun ratio(x0: Float, x1: Float, y0: Float, y1: Float): Float {
             val xa = (x0 * w).toInt()
             val xb = (x1 * w).toInt()
             val ya = (y0 * h).toInt()
             val yb = (y1 * h).toInt()
-            var s = 0
-            var c = 0
-            for (y in ya until yb) for (x in xa until xb) {
-                s += ink[y * w + x]
-                c++
-            }
-            return if (c == 0) 0f else s.toFloat() / c
+            val area = rectSum(integV, xa, ya, xb, yb)
+            if (area < max(4, (xb - xa) * (yb - ya) / 3)) return -1f
+            return rectSum(integI, xa, ya, xb, yb).toFloat() / area
         }
 
         // Falscher Umriss (Tisch mit drin)? Der Rand einer Karte ist immer weiss.
-        val ring = (ratio(0.03f, 0.97f, 0.025f, 0.065f) + ratio(0.03f, 0.97f, 0.935f, 0.975f) +
-            ratio(0.025f, 0.065f, 0.1f, 0.9f) + ratio(0.935f, 0.975f, 0.1f, 0.9f)) / 4f
-        if (ring > 0.4f) return CardRead(CardSide.UP, null, 0f, plaus = -1f)
+        val rings = listOf(
+            ratio(0.03f, 0.97f, 0.025f, 0.065f), ratio(0.03f, 0.97f, 0.935f, 0.975f),
+            ratio(0.025f, 0.065f, 0.1f, 0.9f), ratio(0.935f, 0.975f, 0.1f, 0.9f),
+        ).filter { it >= 0f }
+        if (rings.isNotEmpty() && rings.average() > 0.4f) return CardRead(CardSide.UP, null, 0f, plaus = -1f)
 
         // Rückseite: Muster füllt die Karte bis auf einen schmalen weissen Rand
         val inner = ratio(0.12f, 0.88f, 0.10f, 0.90f)
         val sideL = ratio(0.11f, 0.18f, 0.30f, 0.70f)
         val sideR = ratio(0.82f, 0.89f, 0.30f, 0.70f)
-        if (inner > 0.42f && min(sideL, sideR) > 0.3f) {
+        val sides = listOf(sideL, sideR).filter { it >= 0f }
+        if (inner > 0.42f && sides.isNotEmpty() && sides.min() > 0.3f) {
             return CardRead(CardSide.DOWN, null, min(1f, inner), plaus = 0.5f)
         }
 
         // Zwei Karten in einem Umriss? Dann läuft ein Streifen Tisch quer durch die Karte
         // (die Ränder einer echten Karte sind auf halber Höhe bzw. Breite immer weiss).
-        if (crossBand(w, h)) return CardRead(CardSide.UP, null, 0f, plaus = -1f)
+        if (!masked && crossBand(w, h)) return CardRead(CardSide.UP, null, 0f, plaus = -1f)
 
         // Symbole in der Kartenmitte (ohne Eck-Indizes)
         val rx0 = (0.15f * w).toInt()
@@ -671,23 +1051,25 @@ class CardFinder(
         val ry1 = (0.96f * h).toInt()
         val rw = rx1 - rx0
         val rh = ry1 - ry0
+        val regionVisible = rectSum(integV, rx0, ry0, rx1, ry1)
+        if (regionVisible < rw * rh * 0.25f) return CardRead(CardSide.UP, null, 0f)
         // Nur Flächen, deren Mitte im Symbolbereich liegt (Eck-Indizes liegen weiter aussen)
         val comps = labelInk(rx0, rx1, ry0, ry1).filter {
             it.cx in 0.205f * w..0.795f * w && it.cy in 0.08f * h..0.92f * h
         }
-        val regionInk = comps.sumOf { it.area }.toFloat() / (rw * rh)
+        val regionInk = comps.sumOf { it.area }.toFloat() / regionVisible
         val big = comps.firstOrNull { it.w >= 0.6f * rw && it.h >= 0.5f * rh }
-        val sideMargins = max(sideL, sideR)
+        val sideMargins = sides.maxOrNull() ?: 0f
 
         // Bildkarte: grosses Bild mit Rahmen oder viel Farbe in der Mitte
         val cardArea = w * h
         val minA = (cardArea * 0.0025f).toInt()
         val sig = comps.filter { it.area >= minA }.sortedByDescending { it.area }
-        if (big != null || regionInk > 0.26f || sig.size > 11 || colorShare > 0.03f) {
+        if (big != null || regionInk > 0.32f || sig.size > 12 || colorShare > 0.03f) {
             val frameAspect = if (big != null) big.h.toFloat() / big.w * (CARD_RATIO * h / w) else 1.7f
             var plaus = 1f - sideMargins * 2f
             if (big != null && frameAspect !in 1.15f..2.6f) plaus -= 0.6f
-            val conf = if (regionInk > 0.36f || big != null || colorShare > 0.06f) 0.9f else 0.6f
+            val conf = if (regionInk > 0.4f || big != null || colorShare > 0.06f) 0.9f else 0.6f
             return CardRead(CardSide.UP, Rank.PICTURE, conf, picture = true, plaus = plaus)
         }
 
@@ -707,44 +1089,143 @@ class CardFinder(
         // Ass: ein grosses Symbol in der Mitte (evtl. verziert = mehrere Teile, aber alle mittig)
         val first = sig[0]
         val second = sig.getOrNull(1)
+        val centerVisible = rectSum(integV, (0.3f * w).toInt(), (0.3f * h).toInt(), (0.7f * w).toInt(), (0.7f * h).toInt()) >=
+            0.85f * (0.4f * w) * (0.4f * h)
         val allCentral = sig.all { abs(it.cx - w / 2f) < 0.2f * w && abs(it.cy - h / 2f) < 0.2f * h }
-        if (allCentral && sig.size <= 4 && first.area > 2f * minA) {
+        val topBottomVisible = ratio(0.3f, 0.7f, 0.1f, 0.3f) >= 0f && ratio(0.3f, 0.7f, 0.7f, 0.9f) >= 0f
+        if (centerVisible && topBottomVisible && allCentral && sig.size <= 4 && first.area > 2f * minA) {
             val conf = if (second == null || first.area >= 5f * second.area) 0.9f else 0.7f
             return CardRead(CardSide.UP, Rank.ACE, conf, pips = 1, plaus = aspectPlaus(listOf(first)) - sideMargins * 2f)
         }
 
+        // 2 bis 10: Symbol-Anordnungen vergleichen (robust gegen zusammengewachsene oder geteilte
+        // Symbole, Eck-Indizes und andere Kartengrössen/Kartendesigns)
+        val tm = matchLayouts()
+        val plaus = aspectPlaus(sig) - sideMargins * 2f
+        if (tm == null || tm.score < 0.45f) return CardRead(CardSide.UP, null, 0f, pips = sig.size, plaus = plaus - 0.3f)
+        val margin = tm.score - tm.second
+        var n = tm.n
+        // knapp: Zählung der Flächen als Zünglein an der Waage
         val areas = sig.map { it.area }.sorted()
         val med = areas[areas.size / 2].toFloat()
-        val pips = sig.filter { it.area >= 0.45f * med && it.area <= 2.2f * med }
-        val outliers = sig.size - pips.size
-        val rank = Rank.ofPips(pips.size)
-        val plaus = aspectPlaus(pips) - sideMargins * 2f
-        if (rank == null) return CardRead(CardSide.UP, null, 0f, pips = pips.size, plaus = plaus - 0.3f)
-        // Gleichmässige Grösse = sicher
-        val spread = pips.maxOf { it.area }.toFloat() / max(1, pips.minOf { it.area })
+        val blobCount = sig.count { it.area >= 0.55f * med && it.area <= 1.8f * med }
+        if (margin < 0.04f && blobCount == tm.secondN && !masked) n = tm.secondN
         var conf = when {
-            outliers == 0 && spread < 1.8f -> 0.9f
-            outliers <= 1 -> 0.6f
-            else -> 0.35f
+            margin >= 0.18f -> 0.9f
+            margin >= 0.1f -> 0.65f
+            margin >= 0.05f -> 0.4f
+            else -> 0.25f
         }
-        // Symmetrie: Symbole links und rechts gleich viele (ausser Mittelspalte)
-        val left = pips.count { it.cx < w * 0.42f }
-        val right = pips.count { it.cx > w * 0.58f }
-        if (left != right) conf *= 0.6f
-        // Anordnung wie auf üblichen Karten? (z. B. 5: eines in der Mitte; 10: keines in der Mitte)
-        val lay = LAYOUT[pips.size]
-        if (lay != null) {
-            var sum = 0f
-            for (b in pips) {
-                val bx = b.cx / w
-                val by = b.cy / h
-                var best = 1f
-                for (k in lay.indices step 2) best = min(best, kotlin.math.hypot(bx - lay[k], by - lay[k + 1]))
-                sum += best
+        if (masked) conf *= 0.75f
+        return CardRead(CardSide.UP, Rank.ofPips(n), conf, pips = n, plaus = plaus)
+    }
+
+    private class LayoutMatch(val n: Int, val score: Float, val second: Float, val secondN: Int)
+
+    /**
+     * Vergleicht die Tinte mit den üblichen Symbol-Anordnungen für 2–10 (auch etwas
+     * enger/weiter, grösser/kleiner). Punkte = Anteil vorhandener Symbole × Anteil der Tinte,
+     * die zu den Symbolen gehört. Verdeckte Stellen zählen nicht.
+     */
+    private fun matchLayouts(): LayoutMatch? {
+        val w = warpW
+        val h = warpH
+        // Symbolbereich ohne die vier Eck-Index-Felder
+        val zx0 = (0.17f * w).toInt()
+        val zx1 = (0.83f * w).toInt()
+        val zy0 = (0.05f * h).toInt()
+        val zy1 = (0.95f * h).toInt()
+        val cxw = (0.2f * w).toInt()
+        val cyh = (0.25f * h).toInt()
+        fun zoneInk(): Int {
+            var s = rectSum(integI, zx0, zy0, zx1, zy1)
+            s -= rectSum(integI, zx0, zy0, cxw, cyh) + rectSum(integI, w - cxw, zy0, zx1, cyh) +
+                rectSum(integI, zx0, h - cyh, cxw, zy1) + rectSum(integI, w - cxw, h - cyh, zx1, zy1)
+            return s
+        }
+        val inkZone = zoneInk()
+        if (inkZone < 20) return null
+        val best = FloatArray(11) { -1f }
+        val xs = floatArrayOf(0.82f, 0.9f, 1f, 1.1f, 1.2f)
+        val ys = floatArrayOf(0.88f, 1f, 1.12f)
+        val ks = floatArrayOf(0.75f, 0.95f, 1.15f)
+        for (n in 2..10) {
+            val lay = LAYOUT[n] ?: continue
+            for (flip in 0..1) {
+                if (flip == 1 && n != 7) continue // nur die 7 ist oben/unten verschieden
+                for (sx in xs) for (sy in ys) for (k in ks) {
+                    val hx = (k * 0.075f * w).toInt().coerceAtLeast(2)
+                    val hy = (k * 0.054f * h).toInt().coerceAtLeast(2)
+                    var pres = 0f
+                    var np = 0
+                    var inkIn = 0
+                    var k2 = 0
+                    while (k2 < lay.size) {
+                        val px = 0.5f + (lay[k2] - 0.5f) * sx
+                        val py0 = if (flip == 1) 1f - lay[k2 + 1] else lay[k2 + 1]
+                        val py = 0.5f + (py0 - 0.5f) * sy
+                        k2 += 2
+                        val x0 = (px * w).toInt() - hx
+                        val x1 = (px * w).toInt() + hx
+                        val y0 = (py * h).toInt() - hy
+                        val y1 = (py * h).toInt() + hy
+                        val visA = rectSum(integV, x0, y0, x1, y1)
+                        val inA = rectSum(integI, x0, y0, x1, y1)
+                        inkIn += inA
+                        if (visA < 0.4f * (x1 - x0) * (y1 - y0)) continue // verdeckt: kein Urteil
+                        pres += min(1f, (inA.toFloat() / visA) / 0.33f)
+                        np++
+                    }
+                    if (np < 2) continue
+                    val presence = pres / np
+                    val precision = min(1f, inkIn.toFloat() / inkZone)
+                    val score = presence * precision
+                    if (score > best[n]) best[n] = score
+                }
             }
-            if (sum / pips.size > 0.085f) conf *= 0.5f
         }
-        return CardRead(CardSide.UP, rank, conf, pips = pips.size, plaus = plaus)
+        var bn = -1
+        for (n in 2..10) if (bn < 0 || best[n] > best[bn]) bn = n
+        if (bn < 0 || best[bn] < 0f) return null
+        var sn = -1
+        for (n in 2..10) if (n != bn && (sn < 0 || best[n] > best[sn])) sn = n
+        return LayoutMatch(bn, best[bn], max(0f, best[sn]), sn)
+    }
+
+    /** Summen-Tabellen für Tinte und Sichtbarkeit (schnelle Rechtecksummen). */
+    private fun buildIntegrals() {
+        val w = warpW
+        val h = warpH
+        val stride = w + 1
+        for (y in 0..h) {
+            integI[y * stride] = 0
+            integV[y * stride] = 0
+        }
+        for (x in 0..w) {
+            integI[x] = 0
+            integV[x] = 0
+        }
+        for (y in 1..h) {
+            var rowI = 0
+            var rowV = 0
+            for (x in 1..w) {
+                val i = (y - 1) * w + (x - 1)
+                rowI += ink[i]
+                rowV += if (!useVis || vis[i].toInt() != 0) 1 else 0
+                integI[y * stride + x] = integI[(y - 1) * stride + x] + rowI
+                integV[y * stride + x] = integV[(y - 1) * stride + x] + rowV
+            }
+        }
+    }
+
+    private fun rectSum(t: IntArray, x0: Int, y0: Int, x1: Int, y1: Int): Int {
+        val stride = warpW + 1
+        val a = x0.coerceIn(0, warpW)
+        val b = x1.coerceIn(0, warpW)
+        val c = y0.coerceIn(0, warpH)
+        val d = y1.coerceIn(0, warpH)
+        if (b <= a || d <= c) return 0
+        return t[d * stride + b] - t[c * stride + b] - t[d * stride + a] + t[c * stride + a]
     }
 
     private fun crossBand(w: Int, h: Int): Boolean {
@@ -853,7 +1334,7 @@ class CardFinder(
                 4 to pts(l, y(18f), r, y(18f), l, y(70f), r, y(70f)),
                 5 to pts(l, y(18f), r, y(18f), l, y(70f), r, y(70f), c, y(44f)),
                 6 to pts(l, y(18f), r, y(18f), l, y(70f), r, y(70f), l, y(44f), r, y(44f)),
-                7 to pts(l, y(18f), r, y(18f), l, y(70f), r, y(70f), l, y(44f), r, y(44f), c, y(31f), c, y(57f)),
+                7 to pts(l, y(18f), r, y(18f), l, y(70f), r, y(70f), l, y(44f), r, y(44f), c, y(31f)),
                 8 to pts(l, y(18f), r, y(18f), l, y(70f), r, y(70f), l, y(44f), r, y(44f), c, y(31f), c, y(57f)),
                 9 to pts(l, y(18f), r, y(18f), l, y(35.3f), r, y(35.3f), l, y(52.7f), r, y(52.7f), l, y(70f), r, y(70f), c, y(44f)),
                 10 to pts(l, y(18f), r, y(18f), l, y(35.3f), r, y(35.3f), l, y(52.7f), r, y(52.7f), l, y(70f), r, y(70f), c, y(26.7f), c, y(61.3f)),

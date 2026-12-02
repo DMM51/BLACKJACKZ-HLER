@@ -10,7 +10,8 @@ Die Handykamera schaut schräg auf den Tisch, erkennt jede **ganze Karte** und z
 Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt Android, ob Installationen aus dieser Quelle erlaubt sind. Neue Versionen lassen sich über die alte installieren, der Zählstand bleibt erhalten.
 
 ## Funktionen
-- **Ganzkarten-Erkennung:** Die App findet den Umriss jeder Karte (4 Ecken) und gleicht die Schräglage aus. Dann liest sie die Karte als Ganzes: Symbole zählen (2–10), ein grosses Symbol (Ass), Bild (Bube, Dame, König) oder Rückseite (verdeckt, wird erst nach dem Aufdecken gezählt).
+- **Ganzkarten-Erkennung:** Die App findet den Umriss jeder Karte (4 Ecken) und gleicht die Schräglage aus. Dann liest sie die Karte als Ganzes: Ein grosses Symbol ist ein Ass, ein Bild ist Bube, Dame oder König, und eine Rückseite ist verdeckt (wird erst nach dem Aufdecken gezählt). Bei 2–10 vergleicht sie die Anordnung der Symbole mit den üblichen Anordnungen, auch etwas enger, weiter, grösser oder kleiner für andere Kartendecks. So stören zusammengewachsene Symbole oder Eck-Indizes nicht, und eine 3 wird nicht zur 4.
+- **Leicht überlappende Karten:** Liegen Karten versetzt übereinander wie im Casino, zerlegt die App die Fläche an den sichtbaren Kartenecken in einzelne Karten mit bekannter Grösse. Die Kanten legt sie auf die sichtbaren Ränder. Die zuletzt hingelegte Karte liegt oben und wird ganz gelesen. Bei der Karte darunter zählt nur der sichtbare Teil, gezählt wurde sie meist schon vorher.
 - **KI-Kontrolle:** Zusätzlich liest ein KI-Modell die Kartenecken. Beide Ergebnisse stimmen pro Karte ab. Weil die Ecken der ganzen Karte zugeordnet werden, zählt jede Karte genau einmal.
 - **Jede Karte nur einmal:** Eine Karte zählt erst, wenn sie mehrere Bilder lang sicher gelesen wurde. Eine kurz verdeckte (Hand darüber), leicht verschobene oder kurz verlorene Karte wird nicht doppelt gezählt (gleiche Stelle und gleicher Wert in derselben Runde ergeben dieselbe Karte).
 - **Bildschirm-Kontrolle:** Während die App das Livebild zählt, nimmt sie alle 1,5–3 Sekunden ein scharfes Kontrollbild desselben Ausschnitts auf (bis 4K). Kann das Gerät das nicht, liest sie das Bild, das auf dem Bildschirm zu sehen ist. Das Kontrollbild wird mit dem Gezählten verglichen:
@@ -18,7 +19,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
   - Falsch gelesene Karten korrigiert sie, wenn zwei Kontrollbilder übereinstimmen.
   - Karten ohne sichtbaren Umriss (z. B. überlappend) erkennt sie an ihren zwei Ecken.
   - Was auch im Kontrollbild unklar bleibt, wird **rot** markiert und angesagt („Platz 2: Karte prüfen.“). Ein roter Kreis mit Rang („7?“) zeigt eine Karte, die nur an einer Ecke erkannt wurde. Antippen zählt sie.
-- **Schräger Blick:** Ein Lagesensor misst die Neigung des Handys. Die App gleicht sie anhand der Karten selbst fein ab.
+- **Schräger Blick bis an die Grenzen:** Der Lagesensor misst die Neigung nach vorne und zur Seite. Die App gleicht beides anhand der Karten selbst fein ab: nach vorne bis 12° flach, zur Seite bis ±35°.
 - **Automatischer Fokus** auf die Karten (neue Karten zuerst), ohne Tippen.
 - **Score, realer Score, Restdecks, Einsatz-Empfehlung (TC − 1 Einheiten) und Vorteil**
 - **Tisch wie im Casino:** Die Plätze liegen auf einem flachen Bogen vor dem Dealer (etwa halb so tief wie breit) und sind gleichmässig verteilt. Es gibt 1–7 Plätze. Jeder Platz bekommt einen eigenen Vorschlag: Ziehen, Stehen, Verdoppeln oder Splitten. Bei Ass des Dealers kommt dazu, ob sich eine Versicherung lohnt (TC ≥ +3). Abweichungen nach True Count (Illustrious 18) sind mit „TC“ markiert.
@@ -29,7 +30,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 ## So stellst du es auf
 1. **Handy hochkant** in einen Ständer, etwa 30–60 cm über der Tischkante, Kamera **schräg nach unten** auf den Tisch (mindestens etwa 30° steil).
 2. **Dunkles Tuch** (z. B. grüner Filz) als Unterlage. Auf hellen Tischen findet die App die weissen Karten nicht.
-3. Karten **nebeneinander mit kleinem Abstand** legen, nicht überlappend. Überlappende Karten haben keinen vollständigen Umriss und werden nicht gezählt. Sie bekommen dann keinen grünen Rahmen.
+3. Karten nebeneinander oder **leicht versetzt überlappend** legen (wie im Casino). Von jeder Karte sollte mindestens etwa ein Viertel mit einer Ecke sichtbar bleiben. Ganz verdeckte Karten erkennt die App nicht.
 4. In ⚙ die **Anzahl Plätze** wählen und angeben, wo das Handy steht (bei den Spielern oder beim Dealer).
 5. **Tisch einrichten:** Passen die Plätze nicht, passt die App den Tisch einmal pro Runde selbst an die liegenden Karten an (Dealer = vorderste Karten in der Mitte). Von Hand geht es unter ⚙ → „Tisch an liegende Karten anpassen“ oder „Tisch einrichten“. Dort gibt es drei Punkte zum Ziehen: **Dealer-Punkt**, **Breite** (Bogenende) und **Tiefe** (Bogenmitte, flacher oder runder).
 
@@ -60,7 +61,8 @@ Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach S
 
 ## Grenzen dieser Testversion
 - Getestet mit synthetischen Schrägansichten, nicht mit jedem echten Kartendeck. Ungewöhnliche Kartenbilder können anders gelesen werden. Dann hilft die KI-Kontrolle, die Korrektur per Antippen und das Vorlesen.
-- Sehr kleine Karten im Bild (weit weg) werden nicht sicher gelesen. Dann das Handy näher stellen oder zoomen.
+- Sehr kleine Karten im Bild (weit weg oder sehr flach von der Seite) werden nicht sicher gelesen. Dann das Handy näher oder steiler stellen oder zoomen.
+- Liegen beim Start schon Karten übereinander, ist unklar, welche oben liegt. Die App zählt dann nur, was sie unter beiden Annahmen gleich liest.
 - Das Handy muss ruhig stehen.
 
 ## Projektaufbau

@@ -114,6 +114,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var zoomRatio = 1f
     private var pixels = IntArray(0)
     private var pitchEma = Float.NaN
+    private var rollEma = Float.NaN
 
     // ---- Bildschirm-Kontrolle: scharfes Kontrollbild prüft, was das Livebild verpasst ----
     private var imageCapture: ImageCapture? = null
@@ -394,19 +395,25 @@ class MainActivity : AppCompatActivity() {
 
             // Blick auf den Tisch: Neigung vom Lagesensor (geglättet mit dem Feinabgleich der Karten)
             val focal = if (focalPerWidth > 0f) focalPerWidth * max(w, h) * zoomRatio else TableView.defaultFocal(w, h) * zoomRatio
-            val sensorPitch = if (tilt.valid) tilt.pitchDeg.coerceIn(15f, 90f) else 50f
-            val base = if (pitchEma.isNaN()) sensorPitch else pitchEma
-            val view0 = TableView.of(w, h, base, focal)
+            // Lage aus dem Sensor, fein abgeglichen an den Karten selbst (bis an die Grenzen:
+            // sehr flach und seitlich geneigt)
+            val sensorPitch = if (tilt.valid) tilt.pitchDeg.coerceIn(TableView.MIN_PITCH, 90f) else 50f
+            val sensorRoll = if (tilt.valid) tilt.rollDeg.coerceIn(-TableView.MAX_ROLL, TableView.MAX_ROLL) else 0f
+            val baseP = if (pitchEma.isNaN()) sensorPitch else pitchEma
+            val baseR = if (rollEma.isNaN()) sensorRoll else rollEma
+            val view0 = TableView.of(w, h, baseP, focal, baseR)
             val found = finder.find(ArgbImage(w, h, pixels), view0)
-            val cal = finder.calibratedPitch
-            pitchEma = if (found.size >= 2 && !cal.isNaN()) {
-                // Feinabgleich, aber nie weit weg vom Sensor
-                val target = cal.coerceIn(sensorPitch - 15f, sensorPitch + 15f)
-                if (pitchEma.isNaN()) target else pitchEma * 0.8f + target * 0.2f
+            val calP = finder.calibratedPitch
+            val calR = finder.calibratedRoll
+            if (found.size >= 2 && !calP.isNaN()) {
+                val tp = calP.coerceIn(sensorPitch - 18f, sensorPitch + 18f)
+                pitchEma = if (pitchEma.isNaN()) tp else pitchEma * 0.8f + tp * 0.2f
+                rollEma = if (rollEma.isNaN()) calR else rollEma * 0.8f + calR * 0.2f
             } else {
-                if (pitchEma.isNaN()) sensorPitch else pitchEma * 0.9f + sensorPitch * 0.1f
+                pitchEma = if (pitchEma.isNaN()) sensorPitch else pitchEma * 0.9f + sensorPitch * 0.1f
+                if (rollEma.isNaN()) rollEma = sensorRoll
             }
-            val view = TableView.of(w, h, pitchEma, focal)
+            val view = TableView.of(w, h, pitchEma, focal, rollEma)
 
             // KI-Kontrolle: Eck-Indizes nur im Bereich der gefundenen Karten lesen
             var pips: List<Pip>? = null
@@ -433,7 +440,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val obs = Fusion.combine(found, pips, view)
-            val small = found.any { min(it.quad.side(0), it.quad.side(1)) < CardFinder.MIN_READABLE_PX }
+            val small = found.any { kotlin.math.sqrt(it.quad.area) < CardFinder.MIN_READABLE_PX * 1.2f }
             val ms = SystemClock.elapsedRealtime() - t0
             val f = Frame(obs, w, h, view, ms, small, pips != null)
             handler.post { onFrame(f) }
@@ -522,8 +529,8 @@ class MainActivity : AppCompatActivity() {
         }
         val p = if (tilt.valid) tilt.pitchDeg else 50f
         statusText.text = when {
-            tilt.valid && p < 22f -> "Handy steiler nach unten richten"
-            tilt.valid && abs(tilt.rollDeg) > 12f -> "Handy gerade ausrichten"
+            tilt.valid && p < TableView.MIN_PITCH + 3f -> "Handy steiler nach unten richten"
+            tilt.valid && abs(tilt.rollDeg) > TableView.MAX_ROLL -> "Handy weniger zur Seite neigen"
             layout?.let { layoutLooksWrong(it, SystemClock.elapsedRealtime()) } == true -> "Plätze passen nicht: ⚙ → Tisch einrichten"
             f.small -> "Karten klein – näher oder zoomen"
             else -> {
@@ -939,7 +946,7 @@ class MainActivity : AppCompatActivity() {
             if (checkPixels.size != w * h) checkPixels = IntArray(w * h)
             up.getPixels(checkPixels, 0, w, 0, 0, w, h)
             // Blick auf den Tisch im Kontrollbild (gleiche Neigung, andere Pixelgrösse)
-            val cv = TableView(live.pitchDeg, live.focal / ax, (live.cx - bx) / ax, (live.cy - by) / ax)
+            val cv = TableView(live.pitchDeg, live.focal / ax, (live.cx - bx) / ax, (live.cy - by) / ax, live.rollDeg)
             val found = checkFinder.find(ArgbImage(w, h, checkPixels), cv)
 
             // Kartengrösse im Kontrollbild
