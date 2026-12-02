@@ -55,6 +55,9 @@ class TableCard internal constructor(val id: Long, obs: CardObs, now: Long) {
     /** Verknüpfung zum Zähler-Eintrag. */
     var entryId: Long? = null
 
+    /** Vom Bildschirm-Scan nachgeholt oder korrigiert (wird blau umrandet). */
+    var byScreen = false
+
     val counted: Boolean get() = countedRank != null
     val faceDown: Boolean get() = countedRank == null && downFrames > 0 && voteFrames == 0
 

@@ -495,6 +495,7 @@ class MainActivity : AppCompatActivity() {
             .filter { (now - it.lastSeen < LIVE_MS || it.manual) && !(it.manual && it.countedRank == null) }
             .map { c ->
                 val st = when {
+                    c.counted && c.byScreen -> 4
                     c.counted -> 1
                     c.faceDown -> 2
                     c.isProblem(now, checkActive()) -> 3
@@ -854,6 +855,10 @@ class MainActivity : AppCompatActivity() {
         checkBusy = true
         checkSeq++
         val boxes = live.map { it.quad.box() }
+        // Karten, die die Kamera nicht oder schlecht liest: im Kontrollbild mit der Lupe ansehen
+        val focus = live.filter { c ->
+            !c.faceDown && (!c.counted || c.leader().second < 0.75f)
+        }.map { it.quad.box() }
         // abwechselnd: Bildschirmbild (schnell) und scharfes Foto (genauer)
         val cap = if (checkSeq % 2 == 0L) imageCapture else null
         if (cap != null) {
@@ -874,7 +879,7 @@ class MainActivity : AppCompatActivity() {
                             return
                         }
                         val upW = if (rot % 180 == 0) bmp.width else bmp.height
-                        processCheck(bmp, rot, imgW.toFloat() / upW, 0f, 0f, v, boxes)
+                        processCheck(bmp, rot, imgW.toFloat() / upW, 0f, 0f, v, boxes, focus)
                     }
 
                     override fun onError(exception: ImageCaptureException) {
@@ -892,7 +897,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             val (sc, dx, dy) = m
-            analysisExecutor.execute { processCheck(bmp, 0, 1f / sc, -dx / sc, -dy / sc, v, boxes) }
+            analysisExecutor.execute { processCheck(bmp, 0, 1f / sc, -dx / sc, -dy / sc, v, boxes, focus) }
         }
     }
 
@@ -900,7 +905,16 @@ class MainActivity : AppCompatActivity() {
      * Analyse-Thread: Kontrollbild lesen. Bildpunkte im Kontrollbild (x) entsprechen im Livebild
      * x * ax + bx (bzw. y * ax + by).
      */
-    private fun processCheck(src: Bitmap, rot: Int, ax0: Float, bx: Float, by: Float, live: TableView, liveBoxes: List<ch.suarez.bjzaehler.core.Box>) {
+    private fun processCheck(
+        src: Bitmap,
+        rot: Int,
+        ax0: Float,
+        bx: Float,
+        by: Float,
+        live: TableView,
+        liveBoxes: List<ch.suarez.bjzaehler.core.Box>,
+        focusBoxes: List<ch.suarez.bjzaehler.core.Box>,
+    ) {
         var up: Bitmap = src
         try {
             val t0 = SystemClock.elapsedRealtime()
@@ -935,13 +949,27 @@ class MainActivity : AppCompatActivity() {
                 val xs = found.flatMap { listOf(it.quad.left, it.quad.right) } + liveBoxes.flatMap { listOf((it.left - bx) / ax, (it.right - bx) / ax) }
                 val ys = found.flatMap { listOf(it.quad.top, it.quad.bottom) } + liveBoxes.flatMap { listOf((it.top - by) / ax, (it.bottom - by) / ax) }
                 if (xs.isEmpty()) {
-                    // nichts gefunden: KI sucht im ganzen Bild nach Kartenecken
-                    pips = try {
-                        det.detect(up, 0, Tile(0, 0, w, h), min(1280, max(w, h)))
-                    } catch (e: Throwable) {
-                        Log.e(TAG, "KI im Kontrollbild fehlgeschlagen", e)
-                        null
+                    // nichts gefunden: KI sucht die Tischfläche in Teilen ab (nicht verkleinert am Stück)
+                    val top = max(0f, cv.horizonY()).toInt().coerceIn(0, h - 2)
+                    val cols = if (w >= 1600) 2 else 1
+                    val rows = if (h - top >= 2400) 3 else 2
+                    val tw = w / cols
+                    val th = (h - top) / rows
+                    val ox = (tw * 0.15f).toInt()
+                    val oy = (th * 0.15f).toInt()
+                    val all = ArrayList<Pip>()
+                    for (r in 0 until rows) for (c in 0 until cols) {
+                        val x0 = (c * tw - ox).coerceAtLeast(0)
+                        val y0 = (top + r * th - oy).coerceAtLeast(0)
+                        val x1 = ((c + 1) * tw + ox).coerceAtMost(w)
+                        val y1 = (top + (r + 1) * th + oy).coerceAtMost(h)
+                        try {
+                            all += det.detect(up, 0, Tile(x0, y0, x1 - x0, y1 - y0), min(960, x1 - x0))
+                        } catch (e: Throwable) {
+                            Log.e(TAG, "KI im Kontrollbild fehlgeschlagen", e)
+                        }
                     }
+                    pips = ch.suarez.bjzaehler.core.Nms.classAware(all)
                 } else {
                     val pad = cardLong
                     val x0 = (xs.min() - pad).toInt().coerceIn(0, w - 1)
@@ -955,6 +983,27 @@ class MainActivity : AppCompatActivity() {
                         Log.e(TAG, "KI im Kontrollbild fehlgeschlagen", e)
                         null
                     }
+                }
+                // Lupe: schlecht gelesene Karten einzeln und gross ansehen
+                if (focusBoxes.isNotEmpty()) {
+                    val more = ArrayList<Pip>()
+                    for (fb in focusBoxes.take(6)) {
+                        val l = (fb.left - bx) / ax
+                        val r = (fb.right - bx) / ax
+                        val t = (fb.top - by) / ax
+                        val b = (fb.bottom - by) / ax
+                        val pad = max(r - l, b - t) * 0.5f
+                        val x0 = (l - pad).toInt().coerceIn(0, w - 1)
+                        val y0 = (t - pad).toInt().coerceIn(0, h - 1)
+                        val x1 = (r + pad).toInt().coerceIn(x0 + 1, w)
+                        val y1 = (b + pad).toInt().coerceIn(y0 + 1, h)
+                        try {
+                            more += det.detect(up, 0, Tile(x0, y0, x1 - x0, y1 - y0), 640)
+                        } catch (e: Throwable) {
+                            Log.e(TAG, "KI-Lupe fehlgeschlagen", e)
+                        }
+                    }
+                    if (more.isNotEmpty()) pips = ch.suarez.bjzaehler.core.Nms.classAware((pips ?: emptyList()) + more)
                 }
             }
             val obs = Fusion.combine(found, pips, null).map { it.mapped(ax, bx, by, live) }.toMutableList()
@@ -991,6 +1040,7 @@ class MainActivity : AppCompatActivity() {
                 is TableEvent.Counted -> {
                     val e = counter.addRank(ev.rank, fromCamera = true)
                     ev.card.entryId = e.id
+                    ev.card.byScreen = true
                     entryCards[e.id] = ev.card
                     added++
                     changed = true
@@ -998,6 +1048,7 @@ class MainActivity : AppCompatActivity() {
                 is TableEvent.Corrected -> {
                     val id = ev.card.entryId
                     if (id != null && counter.correct(id, ev.newRank) && ev.oldRank.valueClass != ev.newRank.valueClass) {
+                        ev.card.byScreen = true
                         fixed++
                         changed = changed || ev.oldRank.hiLo != ev.newRank.hiLo
                     }

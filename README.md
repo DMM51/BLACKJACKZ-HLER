@@ -15,7 +15,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 - **KI-Kontrolle:** Zusätzlich liest ein KI-Modell die Kartenecken. Beide Ergebnisse stimmen pro Karte ab. Weil die Ecken der ganzen Karte zugeordnet werden, zählt jede Karte genau einmal.
 - **Nur echte Karten:** Jetons, Aufdrucke auf dem Tuch („BLACKJACK PAYS 3 TO 2“), Namensschilder, Zettel und Untersetzer zählen nicht. Eine Karte muss einen sauberen weissen Rand, Papier an den Seiten, einen Index in einer Ecke und eine Mindestgrösse im Bild haben. Ihre Symbole müssen wie auf einer Karte angeordnet sein. KI-Ecken ohne Kartenumriss zählen nur, wenn sie auf Kartenpapier stehen.
 - **Jede Karte nur einmal:** Eine Karte zählt erst, wenn sie mehrere Bilder lang sicher gelesen wurde. Eine kurz verdeckte (Hand darüber), leicht verschobene oder kurz verlorene Karte wird nicht doppelt gezählt (gleiche Stelle und gleicher Wert in derselben Runde ergeben dieselbe Karte).
-- **Bildschirm-Kontrolle:** Während die App das Livebild zählt, liest sie laufend auch das Bild auf dem Handy-Bildschirm. Abwechselnd dazu macht sie ein scharfes Foto desselben Ausschnitts (bis 4K). Normalerweise passiert das alle 1,5 Sekunden, bei ungelesenen Karten alle 0,8 Sekunden. **Erkennt das Livebild nichts, liest die App nur noch den Bildschirm**, alle 0,7 Sekunden. Findet sie dort keine Kartenumrisse, sucht die KI im ganzen Bild nach Kartenecken. Das Kontrollbild wird mit dem Gezählten verglichen:
+- **Bildschirm-Kontrolle:** Während die App das Livebild zählt, liest sie laufend auch das Bild auf dem Handy-Bildschirm. Abwechselnd dazu macht sie ein scharfes Foto desselben Ausschnitts (bis 4K). Normalerweise passiert das alle 1,5 Sekunden, bei ungelesenen Karten alle 0,8 Sekunden. **Erkennt das Livebild nichts, liest die App nur noch den Bildschirm**, alle 0,7 Sekunden. Findet sie dort keine Kartenumrisse, sucht die KI die Tischfläche in Teilen nach Kartenecken ab. Karten, die die Kamera nicht oder nur unsicher liest, schaut sie im Kontrollbild mit der **Lupe** an: einzeln, vergrössert und in voller Auflösung. Das Kontrollbild wird mit dem Gezählten verglichen:
   - Verpasste Karten holt die App nach (eine Karte, die nur im Kontrollbild lesbar ist, zählt nach der zweiten Sichtung).
   - Falsch gelesene Karten korrigiert sie, wenn zwei Kontrollbilder übereinstimmen.
   - Karten ohne sichtbaren Umriss (z. B. überlappend) erkennt sie an ihren zwei Ecken.
@@ -39,6 +39,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 |---|---|
 | Grün | Karte gezählt |
 | Gelb | Karte wird noch geprüft |
+| Blau | vom Bildschirm-Scan nachgeholt oder korrigiert (die Kamera allein hatte sie nicht sicher) |
 | Grau | verdeckte Karte (zählt nach dem Aufdecken) |
 | Rot | unklar, auch im Kontrollbild: antippen und Rang wählen |
 | Gestrichelt | nur an den Ecken erkannt (Umriss verdeckt) |

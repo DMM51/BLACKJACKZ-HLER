@@ -23,7 +23,7 @@ import kotlin.math.min
  */
 class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
-    /** state: 0 = wird geprüft, 1 = gezählt, 2 = verdeckt, 3 = Problem (unklar). dashed = nur aus KI-Ecken. */
+    /** state: 0 = wird geprüft, 1 = gezählt, 2 = verdeckt, 3 = Problem (unklar), 4 = vom Bildschirm-Scan gezählt. dashed = nur aus KI-Ecken. */
     class CardMark(val id: Long, val quad: Quad, val label: String, val state: Int, val dashed: Boolean = false)
 
     /** Hinweis aus dem Kontrollbild: hier ist eine Karte, die nicht erkannt wurde (antippen = zählen). */
@@ -51,6 +51,7 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private val paintPending = stroke(Color.rgb(255, 210, 80), 1.5f)
     private val paintDown = stroke(Color.argb(200, 170, 170, 170), 1.5f)
     private val paintProblem = stroke(Color.rgb(255, 70, 70), 3f)
+    private val paintScreen = stroke(Color.rgb(70, 170, 255), 3f)
     private val paintHint = stroke(Color.rgb(255, 70, 70), 2f).apply {
         pathEffect = DashPathEffect(floatArrayOf(8f * d, 6f * d), 0f)
     }
@@ -161,6 +162,7 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
                 1 -> paintCounted
                 2 -> paintDown
                 3 -> paintProblem
+                4 -> paintScreen
                 else -> paintPending
             }
             if (c.dashed) {
