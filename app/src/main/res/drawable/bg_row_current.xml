@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- markierte Zeile in der Einsatz-Tabelle -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#33E6B450" />
+    <stroke android:width="1.5dp" android:color="@color/accent" />
+    <corners android:radius="10dp" />
+</shape>

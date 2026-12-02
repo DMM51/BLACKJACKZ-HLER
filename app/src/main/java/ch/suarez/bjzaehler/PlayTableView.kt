@@ -11,14 +11,19 @@ import android.graphics.PointF
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
+import ch.suarez.bjzaehler.core.GuideTone
 import ch.suarez.bjzaehler.core.HandTip
 import ch.suarez.bjzaehler.core.Move
 import ch.suarez.bjzaehler.core.Outcome
 import ch.suarez.bjzaehler.core.PlayGame
+import ch.suarez.bjzaehler.core.PlayGuide
 import ch.suarez.bjzaehler.core.Rank
 import ch.suarez.bjzaehler.core.Readout
 import ch.suarez.bjzaehler.core.Target
@@ -38,6 +43,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
     var game: PlayGame? = null
     var tipsOnly = true
     var english = false
+    var unitFr = 0 // Grundeinsatz in Franken (0 = in Einheiten)
     var onSelect: ((Target) -> Unit)? = null
     var onSeatLongPress: ((Int) -> Unit)? = null
 
@@ -156,8 +162,8 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         val pad = 6f * d
         cx = w / 2f
         rx = w / 2f - pad
-        // so tief wie Platz da ist (oben bleibt Raum für den Dealer), höchstens ein tiefer Bogen
-        ry = min(h - 2 * pad - 150f * d, rx * 1.9f).coerceAtLeast(rx * 0.55f)
+        // so tief wie Platz da ist (oben Raum für Dealer und Anleitung), höchstens ein tiefer Bogen
+        ry = min(h - 2 * pad - 150f * d - GUIDE_H * d, rx * 1.9f).coerceAtLeast(rx * 0.55f)
         edgeY = h - pad - ry
         spots.clear()
         dirs.clear()
@@ -207,7 +213,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
         drawFelt(canvas)
         drawDealer(canvas, g)
-        drawRules(canvas)
+        drawGuide(canvas, g)
         val tips = g.tips()
         // erst alle Karten, dann alle Schilder (damit keine Nachbarkarte ein Schild verdeckt)
         val areas = HashMap<Target, RectF>()
@@ -250,26 +256,100 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         canvas.drawArc(RectF(cx - f * rx, edgeY - f * ry, cx + f * rx, edgeY + f * ry), 8f, 164f, false, linePaint)
     }
 
-    /** Aufdruck in der freien Mitte des Tisches (die Hausregeln). */
-    private fun drawRules(canvas: Canvas) {
-        val lines = if (english) {
-            listOf("BLACKJACK PAYS 3 TO 2", "DEALER STANDS ON 17", "INSURANCE PAYS 2 TO 1")
-        } else {
-            listOf("BLACKJACK ZAHLT 3 ZU 2", "DEALER STEHT AUF 17", "VERSICHERUNG ZAHLT 2 ZU 1")
+    private val guideStep = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        isFakeBoldText = true
+        letterSpacing = 0.1f
+    }
+    private val guideMain = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        isFakeBoldText = true
+    }
+    private val guideHint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(190, 205, 195) }
+    private val guideBg = fill(Color.argb(215, 8, 28, 18))
+    private val guideLine = stroke(Color.WHITE, 2f)
+
+    private fun textLayout(text: String, paint: TextPaint, width: Int, maxLines: Int): StaticLayout =
+        StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(maxLines)
+            .setEllipsize(android.text.TextUtils.TruncateAt.END)
+            .setIncludePad(false)
+            .build()
+
+    /** Anleitung in der Tischmitte: was der Spieler jetzt tun muss. Darunter (wenn Platz) die Hausregeln. */
+    private fun drawGuide(canvas: Canvas, g: PlayGame) {
+        val guide = PlayGuide.of(g, english, unitFr)
+        val top = dealerBottom + 6f * d
+        // Unterkante: oberhalb der Karten der Plätze
+        var bottom = Float.MAX_VALUE
+        for (i in spots.indices) {
+            val reach = spotR + 4f * d + ch * 0.55f
+            bottom = min(bottom, spots[i].y + dirs[i].y * reach - ch * 0.75f)
         }
-        val zone0 = dealerBottom + 8f * d
-        val zone1 = (spots.minOfOrNull { it.y } ?: edgeY) - spotR - ch * 1.3f
-        printPaint.textSize = 11f * d
-        val lh = 14f * d
-        when {
-            zone1 - zone0 > lh * 3.3f -> {
-                var y = (zone0 + zone1) / 2f - lh + printPaint.textSize * 0.35f
-                for (l in lines) {
-                    canvas.drawText(l, cx, y, printPaint)
-                    y += lh
-                }
+        bottom = max(bottom - 4f * d, top + 52f * d)
+        val boxW = min(width - 24f * d, 340f * d)
+        val pad = 8f * d
+        val tw = (boxW - 2 * pad).toInt().coerceAtLeast(10)
+
+        val toneColor = when (guide.tone) {
+            GuideTone.BET_LOW -> Color.rgb(170, 175, 170)
+            GuideTone.BET_HIGH -> Color.rgb(76, 208, 125)
+            GuideTone.DEAL -> Color.rgb(255, 205, 70)
+            GuideTone.INSURANCE_YES -> Color.rgb(40, 190, 190)
+            GuideTone.INSURANCE_NO -> Color.rgb(170, 175, 170)
+            GuideTone.MOVE -> guide.move?.let { moveColor(it).first } ?: Color.rgb(255, 205, 70)
+            GuideTone.DEALER -> Color.rgb(100, 190, 245)
+            GuideTone.RESULT -> Color.rgb(230, 180, 80)
+        }
+        guideStep.color = toneColor
+        var mainSize = 17f * d
+        var hintSize = 12.5f * d
+        var withHint = guide.hint != null
+        lateinit var mainL: StaticLayout
+        var hintL: StaticLayout? = null
+        var total = 0f
+        while (true) {
+            guideStep.textSize = 11f * d
+            guideMain.textSize = mainSize
+            guideHint.textSize = hintSize
+            mainL = textLayout(guide.main, guideMain, tw, 3)
+            hintL = if (withHint) textLayout(guide.hint!!, guideHint, tw, 2) else null
+            total = 2 * pad + guideStep.textSize * 1.3f + 3f * d + mainL.height + (hintL?.let { it.height + 4f * d } ?: 0f)
+            if (total <= bottom - top) break
+            if (mainSize > 13f * d) {
+                mainSize -= 1f * d
+                hintSize = max(10.5f * d, hintSize - 0.5f * d)
+            } else if (withHint) {
+                withHint = false
+            } else {
+                break
             }
-            zone1 - zone0 > lh * 1.3f -> canvas.drawText(lines[0], cx, (zone0 + zone1) / 2f + printPaint.textSize * 0.35f, printPaint)
+        }
+        val box = RectF(cx - boxW / 2, top, cx + boxW / 2, top + total)
+        canvas.drawRoundRect(box, 12f * d, 12f * d, guideBg)
+        guideLine.color = toneColor
+        canvas.drawRoundRect(box, 12f * d, 12f * d, guideLine)
+        var y = box.top + pad + guideStep.textSize
+        guideStep.textAlign = Paint.Align.CENTER
+        canvas.drawText(guide.step, cx, y, guideStep)
+        y += guideStep.textSize * 0.3f + 3f * d
+        canvas.save()
+        canvas.translate(box.left + pad, y)
+        mainL.draw(canvas)
+        canvas.restore()
+        y += mainL.height + 4f * d
+        hintL?.let {
+            canvas.save()
+            canvas.translate(box.left + pad, y)
+            it.draw(canvas)
+            canvas.restore()
+        }
+
+        // Hausregeln als Aufdruck, wenn darunter noch Platz ist
+        val rules = if (english) "BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON 17" else "BLACKJACK ZAHLT 3 ZU 2 · DEALER STEHT AUF 17"
+        printPaint.textSize = 10f * d
+        if (bottom - box.bottom > 22f * d && printPaint.measureText(rules) < width - 30f * d) {
+            canvas.drawText(rules, cx, box.bottom + 16f * d, printPaint)
         }
     }
 
@@ -487,6 +567,10 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
                 y += drawChip(canvas, spot.x, y, if (english) "INSURANCE" else "VERSICHERUNG", Color.rgb(30, 160, 160), false, size * 0.88f, maxW) + 2f * d
             }
         }
+    }
+
+    companion object {
+        private const val GUIDE_H = 96f
     }
 
     private fun moveColor(m: Move): Pair<Int, Boolean> = when (m) {

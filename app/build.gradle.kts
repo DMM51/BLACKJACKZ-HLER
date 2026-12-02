@@ -11,12 +11,8 @@ android {
         applicationId = "ch.suarez.bjzaehler"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "3.7"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        versionCode = 17
+        versionName = "4.0"
     }
 
     // Fester Debug-Schlüssel, damit neue Versionen über die alte installiert werden können
@@ -47,20 +43,9 @@ android {
 }
 
 dependencies {
-    val camerax = "1.4.2"
-
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
-
-    // Kamera
-    implementation("androidx.camera:camera-core:$camerax")
-    implementation("androidx.camera:camera-camera2:$camerax")
-    implementation("androidx.camera:camera-lifecycle:$camerax")
-    implementation("androidx.camera:camera-view:$camerax")
-
-    // KI-Kontrolle: liest die Kartenecken mit (Modell wird beim Build geladen)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     testImplementation("junit:junit:4.13.2")
 }

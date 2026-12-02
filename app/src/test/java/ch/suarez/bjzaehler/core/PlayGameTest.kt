@@ -156,3 +156,60 @@ class PlayGameTest {
         assertEquals(g.target, h.target)
     }
 }
+
+class PlayGuideTest {
+
+    @Test
+    fun walksThroughTheRound() {
+        val g = PlayGame(seats = 2, decks = 6)
+        var s = PlayGuide.of(g)
+        assertEquals("1 · EINSATZ", s.step)
+        assertTrue(s.main.startsWith("Wenig setzen"))
+        g.add(Rank.TEN)
+        s = PlayGuide.of(g)
+        assertEquals("2 · AUSTEILEN", s.step)
+        assertTrue(s.main.contains("Platz 2"))
+        g.add(Rank.SEVEN)
+        assertTrue(PlayGuide.of(g).main.contains("Dealer"))
+        g.add(Rank.SIX) // Dealer 6
+        g.add(Rank.SIX) // P1 16
+        g.add(Rank.FOUR) // P2 11
+        s = PlayGuide.of(g)
+        assertEquals("4 · PLATZ 1", s.step)
+        assertEquals(Move.STAND, s.move)
+        assertTrue(s.hint!!.contains("Hart 16 gegen 6"))
+        g.next()
+        s = PlayGuide.of(g)
+        assertEquals("4 · PLATZ 2", s.step)
+        assertEquals(Move.DOUBLE, s.move)
+        g.add(Rank.NINE) // 20
+        g.next()
+        s = PlayGuide.of(g)
+        assertEquals("5 · DEALER", s.step)
+        g.add(Rank.TEN) // Dealer 16
+        assertTrue(PlayGuide.of(g).main.startsWith("Dealer zieht"))
+        g.add(Rank.TWO) // 18
+        s = PlayGuide.of(g)
+        assertEquals("6 · ABRECHNEN", s.step)
+        assertTrue(s.main.startsWith("1 gewonnen, 1 verloren"))
+    }
+
+    @Test
+    fun insuranceAndBets() {
+        val g = PlayGame(seats = 1, decks = 1)
+        repeat(12) { g.counter.addRank(Rank.FIVE, false) }
+        var s = PlayGuide.of(g, unitFr = 5)
+        assertTrue(s.main.startsWith("Mehr setzen"))
+        assertTrue(s.main.contains("Fr."))
+        listOf(Rank.TEN, Rank.ACE, Rank.NINE).forEach { g.add(it) }
+        s = PlayGuide.of(g)
+        assertEquals("3 · VERSICHERUNG", s.step)
+        assertEquals(GuideTone.INSURANCE_YES, s.tone)
+        assertTrue(s.hint!!.contains("Danach Platz 1"))
+        // nach dem Zug ist die Versicherung vorbei
+        g.next()
+        assertEquals("5 · DEALER", PlayGuide.of(g).step)
+        assertEquals("1 Einheit", PlayGuide.betText(1, 0))
+        assertEquals("3 × 10 Fr. = 30 Fr.", PlayGuide.betText(3, 10))
+    }
+}

@@ -1,53 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hochformat: oben das Kamerabild mit Tisch, unten eine schmale Leiste mit Zählstand und Knöpfen -->
+<!-- Tisch oben (mit Anleitung), Zählstand, Karten-Tastatur und Knöpfe unten -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
     android:orientation="vertical">
 
-    <FrameLayout
+    <ch.suarez.bjzaehler.PlayTableView
+        android:id="@+id/playTable"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:contentDescription="Blackjack-Tisch. Platz antippen zum Auswählen, lange drücken für frei oder besetzt." />
 
-        <androidx.camera.view.PreviewView
-            android:id="@+id/previewView"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:importantForAccessibility="no" />
-
-        <ch.suarez.bjzaehler.OverlayView
-            android:id="@+id/overlay"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="Tisch mit erkannten Karten. Karte antippen zum Korrigieren." />
-
-        <!-- nur beim Einrichten der Plätze sichtbar -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSetupDone"
-            android:layout_width="wrap_content"
-            android:layout_height="56dp"
-            android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="44dp"
-            android:paddingHorizontal="28dp"
-            android:text="✓ Fertig"
-            android:textSize="18sp"
-            android:visibility="gone" />
-
-        <SeekBar
-            android:id="@+id/zoomBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:layout_marginHorizontal="40dp"
-            android:layout_marginBottom="4dp"
-            android:alpha="0.7"
-            android:contentDescription="Zoom"
-            android:max="100" />
-    </FrameLayout>
-
-    <!-- Leiste unten -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -69,8 +34,8 @@
                 android:layout_weight="2"
                 android:background="@drawable/bg_panel"
                 android:clickable="true"
-                android:contentDescription="Zählstand. Antippen zum Vorlesen."
                 android:focusable="true"
+                android:contentDescription="Zählstand. Antippen für die Einsatz-Tabelle."
                 android:orientation="horizontal"
                 android:paddingVertical="4dp">
 
@@ -161,47 +126,100 @@
             </GridLayout>
         </LinearLayout>
 
-        <!-- Knöpfe (Symbole, wenig Text) -->
         <LinearLayout
             style="@style/BtnRow"
-            android:layout_marginTop="4dp">
+            android:layout_marginTop="6dp">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSpeak"
-                style="@style/BJButton"
-                android:contentDescription="Vorlesen"
-                android:text="🔊" />
+                android:id="@+id/k2"
+                style="@style/BJKey"
+                android:contentDescription="Zwei"
+                android:text="2" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k3"
+                style="@style/BJKey"
+                android:contentDescription="Drei"
+                android:text="3" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k4"
+                style="@style/BJKey"
+                android:contentDescription="Vier"
+                android:text="4" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k5"
+                style="@style/BJKey"
+                android:contentDescription="Fünf"
+                android:text="5" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k6"
+                style="@style/BJKey"
+                android:contentDescription="Sechs"
+                android:text="6" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSplit"
+                style="@style/BJAction"
+                android:contentDescription="Teilen"
+                android:text="Split" />
+        </LinearLayout>
 
+        <LinearLayout style="@style/BtnRow">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k7"
+                style="@style/BJKey"
+                android:contentDescription="Sieben"
+                android:text="7" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k8"
+                style="@style/BJKey"
+                android:contentDescription="Acht"
+                android:text="8" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k9"
+                style="@style/BJKey"
+                android:contentDescription="Neun"
+                android:text="9" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k10"
+                style="@style/BJKey"
+                android:contentDescription="Zehn oder Bild"
+                android:text="10/B" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/kA"
+                style="@style/BJKey"
+                android:contentDescription="Ass"
+                android:text="A" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnNext"
+                style="@style/BJAction"
+                android:contentDescription="Weiter zum nächsten Platz"
+                android:text="➜" />
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/BtnRow"
+            android:layout_marginTop="2dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBet"
+                style="@style/BJButton"
+                android:contentDescription="Einsatz-Tabelle"
+                android:text="💰" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnUndo"
                 style="@style/BJButton"
                 android:contentDescription="Letzte Karte zurücknehmen"
                 android:text="↶" />
-
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnAdd"
+                android:id="@+id/btnRound"
                 style="@style/BJButton"
-                android:contentDescription="Karte von Hand eingeben"
-                android:text="＋" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPause"
-                style="@style/BJButton"
-                android:contentDescription="Pause"
-                android:text="⏸" />
-
+                android:contentDescription="Neue Runde"
+                android:text="⏭" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnShoe"
                 style="@style/BJButton"
                 android:contentDescription="Neuer Shoe"
                 android:text="⟲" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPlay"
-                style="@style/BJButton"
-                android:contentDescription="Spielmodus ohne Kamera"
-                android:text="🃏" />
-
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSettings"
                 style="@style/BJButton"

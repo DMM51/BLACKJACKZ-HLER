@@ -111,6 +111,22 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
             return if (anyTwo) Strategy.takeInsurance(counter.trueCount) else null
         }
 
+    /** Kein Karte auf dem Tisch (vor dem Austeilen). */
+    val isTableEmpty: Boolean get() = dealer.isEmpty() && (0 until MAX_SEATS).none { hasCards(it) }
+
+    /** Hat schon ein Spieler gehandelt (gezogen, verdoppelt oder geteilt)? */
+    val anyActed: Boolean get() = (0 until seats).any { s -> table[s].size > 1 || table[s].any { it.cards.size > 2 } }
+
+    /** Alle Hände überkauft (dann muss der Dealer nicht mehr ziehen). */
+    val allBusted: Boolean
+        get() {
+            val hs = order().flatMap { table[it] }.filter { it.cards.isNotEmpty() }
+            return hs.isNotEmpty() && hs.all { Strategy.value(it.cards).total > 21 }
+        }
+
+    /** Erste Hand, die nach dem Austeilen spielt. */
+    fun firstToAct(): Target = nextToAct(null)
+
     val canSplit: Boolean
         get() {
             if (target.isDealer || dealer.size > 1) return false
