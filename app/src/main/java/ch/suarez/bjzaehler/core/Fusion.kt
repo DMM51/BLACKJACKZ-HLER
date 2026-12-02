@@ -91,7 +91,14 @@ object Fusion {
      * - Zwei Ecken mit gleichem Index im Abstand einer Karte = eine Karte (Mitte dazwischen)
      * - Einzelne Ecken = Hinweis zum Prüfen (wird nicht automatisch gezählt)
      */
-    fun orphanCorners(pips: List<Pip>, cards: List<FoundCard>, cardLong: Float, view: TableView?): Pair<List<CardObs>, List<Pip>> {
+    fun orphanCorners(
+        pips: List<Pip>,
+        cards: List<FoundCard>,
+        cardLong: Float,
+        view: TableView?,
+        /** Anteil Kartenpapier um einen Punkt (Mitte, halbe Kantenlänge); null = nicht prüfen. */
+        paper: ((Pt, Float) -> Float)? = null,
+    ): Pair<List<CardObs>, List<Pip>> {
         if (pips.isEmpty() || cardLong <= 0f) return emptyList<CardObs>() to emptyList()
         val orphans = pips.filter { p ->
             val c = Pt(p.box.cx, p.box.cy)
@@ -114,13 +121,17 @@ object Fusion {
             val a = orphans[i]
             val b = orphans[j]
             val m = Pt((a.box.cx + b.box.cx) / 2f, (a.box.cy + b.box.cy) / 2f)
+            // zwischen zwei Ecken einer Karte liegt Papier (bei Aufdrucken auf dem Tuch nicht)
+            if (paper != null && paper(m, cardLong * 0.2f) < 0.55f) continue
             val hw = cardLong * CardFinder.CARD_RATIO / 2f
             val hh = cardLong / 2f
             val q = Quad(listOf(Pt(m.x - hw, m.y - hh), Pt(m.x + hw, m.y - hh), Pt(m.x + hw, m.y + hh), Pt(m.x - hw, m.y + hh)))
             val score = ((a.score + b.score) / 2f + 0.25f).coerceAtMost(1f) * 0.9f
             pairs += CardObs(q, view?.toTable(m), cardLong, CardSide.UP, listOf(a.rank to score), fromCorners = true)
         }
-        val singles = orphans.filterIndexed { i, p -> !used[i] && p.score >= 0.55f }
+        val singles = orphans.filterIndexed { i, p ->
+            !used[i] && p.score >= 0.55f && (paper == null || paper(Pt(p.box.cx, p.box.cy), max(p.box.w, p.box.h)) >= 0.35f)
+        }
         return pairs to singles
     }
 

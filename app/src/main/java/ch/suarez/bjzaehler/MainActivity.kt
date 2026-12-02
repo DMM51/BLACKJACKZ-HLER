@@ -921,7 +921,9 @@ class MainActivity : AppCompatActivity() {
             up.getPixels(checkPixels, 0, w, 0, 0, w, h)
             // Blick auf den Tisch im Kontrollbild (gleiche Neigung, andere Pixelgrösse)
             val cv = TableView(live.pitchDeg, live.focal / ax, (live.cx - bx) / ax, (live.cy - by) / ax, live.rollDeg)
-            val found = checkFinder.find(ArgbImage(w, h, checkPixels), cv)
+            val cimg = ArgbImage(w, h, checkPixels)
+            checkFinder.minCardPx = CardFinder.MIN_CARD_PX / ax // gleiche Mindestgrösse wie im Livebild
+            val found = checkFinder.find(cimg, cv)
 
             // Kartengrösse im Kontrollbild
             val longs = found.map { it.longSide }.ifEmpty { liveBoxes.map { max(it.w, it.h) / ax } }.sorted()
@@ -958,7 +960,8 @@ class MainActivity : AppCompatActivity() {
             val obs = Fusion.combine(found, pips, null).map { it.mapped(ax, bx, by, live) }.toMutableList()
             val hintList = ArrayList<Hint>()
             if (pips != null) {
-                val (corner, singles) = Fusion.orphanCorners(pips, found, cardLong, null)
+                // Ecken ohne Kartenumriss nur, wenn sie auf Kartenpapier stehen (nicht auf Tuch-Aufdruck)
+                val (corner, singles) = Fusion.orphanCorners(pips, found, cardLong, null) { p, r -> checkFinder.paperAround(cimg, p, r) }
                 obs += corner.map { it.mapped(ax, bx, by, live) }
                 for (p in singles) hintList += Hint(Pt(p.box.cx * ax + bx, p.box.cy * ax + by), p.rank, cardLong * ax)
             }

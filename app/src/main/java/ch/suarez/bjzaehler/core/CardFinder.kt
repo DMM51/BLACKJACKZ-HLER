@@ -16,6 +16,7 @@ enum class CardSide { UP, DOWN }
  * @param rank  null = Vorderseite, aber Rang unklar
  * @param conf  0..1, wie eindeutig das Ergebnis ist
  * @param plaus Plausibilität der Ausrichtung (für die Wahl Hoch-/Querformat)
+ * @param notCard sicher keine Karte (Jeton, Tischaufdruck, Serviette …): wird verworfen
  */
 data class CardRead(
     val side: CardSide,
@@ -24,6 +25,7 @@ data class CardRead(
     val pips: Int = 0,
     val picture: Boolean = false,
     val plaus: Float = 0f,
+    val notCard: Boolean = false,
 )
 
 /**
@@ -55,6 +57,15 @@ class CardFinder(
     var segWidth: Int = 960,
 ) {
     private var nextGroup = 0
+
+    /** Kleinere Flächen (Wurzel der Fläche, Pixel) sind keine lesbaren Karten und werden verworfen. */
+    var minCardPx = MIN_CARD_PX
+
+    // Weissabgleich der letzten Flächensuche (für die Papier-Prüfung)
+    private var segGr = 1f
+    private var segGg = 1f
+    private var segGb = 1f
+    private var segThrV = 128f
 
     /** Geschätzte Kartenfläche (entzerrt, volle Auflösung) aus den letzten Bildern. */
     var expectedArea = 0f
@@ -163,6 +174,7 @@ class CardFinder(
                     if (rel < 0.4f) continue // Bruchstück
                     if (rel > 1.6f && parts.size == 1) continue // mehrere Karten als eine Fläche: nicht raten
                 }
+                if (kotlin.math.sqrt(q.area) < minCardPx) continue // zu klein: Jeton-Muster, Buchstabe …
                 val (rq, read0) = readCard(img, q, v) ?: continue
                 out += FoundCard(rq, longSideOf(q), readable(q, read0))
             }
@@ -177,6 +189,7 @@ class CardFinder(
                 val group = decompose(lines, b, ds, sw, sh, v, exp, img.w, img.h)
                 val gid = nextGroup++
                 for ((i, q) in group.withIndex()) {
+                    if (kotlin.math.sqrt(q.area) < minCardPx) continue
                     val others = group.filterIndexed { j, _ -> j != i }
                     val (rq, top, below) = readCardOverlap(img, q, v, others) ?: continue
                     out += FoundCard(rq, longSideOf(q), readable(q, top), partial = true, below = readable(q, below), group = gid)
@@ -544,6 +557,10 @@ class CardFinder(
             gb = vw / max(wb, 1f)
         }
         val thrV = max(60f, 0.5f * vw)
+        segGr = gr
+        segGg = gg
+        segGb = gb
+        segThrV = thrV
         lastInfo = "vw=${vw.toInt()} thr=${thrV.toInt()}"
         for (i in 0 until n) {
             val p = small[i]
@@ -844,6 +861,7 @@ class CardFinder(
             if (!warpQuad(img, cand)) continue
             val read = classify()
             debugSink?.invoke(warp.copyOf(), cand, read)
+            if (read.notCard) continue
             val (ca, cb) = TableView.sides(v, cand) ?: continue
             val geo = abs(ln((ca / cb) / CARD_RATIO))
             val score = read.plaus - 1.5f * geo - ti * 0.05f
@@ -1029,7 +1047,8 @@ class CardFinder(
             ratio(0.03f, 0.97f, 0.025f, 0.065f), ratio(0.03f, 0.97f, 0.935f, 0.975f),
             ratio(0.025f, 0.065f, 0.1f, 0.9f), ratio(0.935f, 0.975f, 0.1f, 0.9f),
         ).filter { it >= 0f }
-        if (rings.isNotEmpty() && rings.average() > 0.4f) return CardRead(CardSide.UP, null, 0f, plaus = -1f)
+        // (sauberer weisser Rand: sonst ist es keine Karte, z. B. Jeton oder Aufdruck auf dem Tuch)
+        if (rings.isNotEmpty() && rings.average() > 0.25f) return CardRead(CardSide.UP, null, 0f, plaus = -1f, notCard = true)
 
         // Rückseite: Muster füllt die Karte bis auf einen schmalen weissen Rand
         val inner = ratio(0.12f, 0.88f, 0.10f, 0.90f)
@@ -1043,6 +1062,37 @@ class CardFinder(
         // Zwei Karten in einem Umriss? Dann läuft ein Streifen Tisch quer durch die Karte
         // (die Ränder einer echten Karte sind auf halber Höhe bzw. Breite immer weiss).
         if (!masked && crossBand(w, h)) return CardRead(CardSide.UP, null, 0f, plaus = -1f)
+
+        // Vorderseite einer Karte: Seitenränder (ausser bei den Eck-Indizes) sind Papier, und in
+        // mindestens einer Ecke steht ein Index. Sonst ist es keine Karte.
+        val margins = listOf(
+            ratio(0.03f, 0.15f, 0.32f, 0.68f), ratio(0.85f, 0.97f, 0.32f, 0.68f),
+            ratio(0.25f, 0.75f, 0.025f, 0.09f), ratio(0.25f, 0.75f, 0.91f, 0.975f),
+        ).filter { it >= 0f }
+        if (margins.isNotEmpty() && margins.average() > 0.3f) return CardRead(CardSide.UP, null, 0f, plaus = -1f, notCard = true)
+        if (!masked) {
+            // auch blasse/unscharfe Index-Striche zählen (etwas dunkler oder farbiger als Papier)
+            fun faint(x0: Float, x1: Float, y0: Float, y1: Float): Float {
+                var c = 0
+                var t = 0
+                for (y in (y0 * h).toInt() until (y1 * h).toInt()) for (x in (x0 * w).toInt() until (x1 * w).toInt()) {
+                    val p = warp[y * w + x]
+                    val r = ((p shr 16) and 0xFF) * gr
+                    val g = ((p shr 8) and 0xFF) * gg
+                    val b = (p and 0xFF) * gb
+                    val mx = max(max(r, g), b)
+                    val mn = min(min(r, g), b)
+                    if (mx < 0.8f * vw || (mx > 1f && (mx - mn) > 0.2f * mx)) c++
+                    t++
+                }
+                return if (t == 0) 0f else c.toFloat() / t
+            }
+            val idx = max(
+                max(faint(0.03f, 0.2f, 0.03f, 0.28f), faint(0.8f, 0.97f, 0.72f, 0.97f)),
+                max(faint(0.8f, 0.97f, 0.03f, 0.28f), faint(0.03f, 0.2f, 0.72f, 0.97f)),
+            )
+            if (idx < 0.04f) return CardRead(CardSide.UP, null, 0f, plaus = -1f, notCard = true)
+        }
 
         // Symbole in der Kartenmitte (ohne Eck-Indizes)
         val rx0 = (0.15f * w).toInt()
@@ -1065,11 +1115,14 @@ class CardFinder(
         val cardArea = w * h
         val minA = (cardArea * 0.0025f).toInt()
         val sig = comps.filter { it.area >= minA }.sortedByDescending { it.area }
-        if (big != null || regionInk > 0.32f || sig.size > 12 || colorShare > 0.03f) {
+        // Bildkarten sind immer bunt (Gelb/Blau); dichte schwarze Schrift allein ist kein Bild
+        val isPicture = colorShare > 0.04f || (big != null && regionInk > 0.2f && colorShare > 0.01f) ||
+            (regionInk > 0.4f && colorShare > 0.015f)
+        if (isPicture) {
             val frameAspect = if (big != null) big.h.toFloat() / big.w * (CARD_RATIO * h / w) else 1.7f
             var plaus = 1f - sideMargins * 2f
             if (big != null && frameAspect !in 1.15f..2.6f) plaus -= 0.6f
-            val conf = if (regionInk > 0.4f || big != null || colorShare > 0.06f) 0.9f else 0.6f
+            val conf = if (colorShare > 0.06f || (big != null && colorShare > 0.02f)) 0.9f else 0.6f
             return CardRead(CardSide.UP, Rank.PICTURE, conf, picture = true, plaus = plaus)
         }
 
@@ -1093,7 +1146,11 @@ class CardFinder(
             0.85f * (0.4f * w) * (0.4f * h)
         val allCentral = sig.all { abs(it.cx - w / 2f) < 0.2f * w && abs(it.cy - h / 2f) < 0.2f * h }
         val topBottomVisible = ratio(0.3f, 0.7f, 0.1f, 0.3f) >= 0f && ratio(0.3f, 0.7f, 0.7f, 0.9f) >= 0f
-        if (centerVisible && topBottomVisible && allCentral && sig.size <= 4 && first.area > 2f * minA) {
+        // (das Symbol ist etwa so hoch wie breit; ein Wort in der Mitte eines Schilds ist viel breiter)
+        val firstAspect = first.h.toFloat() / max(1, first.w)
+        val firstFill = first.area.toFloat() / max(1, first.w * first.h)
+        val compact = firstAspect in 0.65f..1.7f && first.w <= 0.55f * w && first.h <= 0.45f * h && firstFill >= 0.38f
+        if (centerVisible && topBottomVisible && allCentral && sig.size <= 4 && first.area > 2f * minA && compact) {
             val conf = if (second == null || first.area >= 5f * second.area) 0.9f else 0.7f
             return CardRead(CardSide.UP, Rank.ACE, conf, pips = 1, plaus = aspectPlaus(listOf(first)) - sideMargins * 2f)
         }
@@ -1102,7 +1159,12 @@ class CardFinder(
         // Symbole, Eck-Indizes und andere Kartengrössen/Kartendesigns)
         val tm = matchLayouts()
         val plaus = aspectPlaus(sig) - sideMargins * 2f
-        if (tm == null || tm.score < 0.45f) return CardRead(CardSide.UP, null, 0f, pips = sig.size, plaus = plaus - 0.3f)
+        // keine Spur einer Symbol-Anordnung: eher Schrift (Schild, Zettel) als eine Karte
+        if (tm == null || tm.score < 0.3f) return CardRead(CardSide.UP, null, 0f, pips = sig.size, plaus = -1f, notCard = true)
+        if (tm.score < 0.45f) return CardRead(CardSide.UP, null, 0f, pips = sig.size, plaus = plaus - 0.3f)
+        // Symbole einer Karte sind etwa 0,4–4 % der Kartenfläche gross
+        val medArea = sig.map { it.area }.sorted()[sig.size / 2].toFloat() / (w * h)
+        if (medArea < 0.003f || medArea > 0.05f) return CardRead(CardSide.UP, null, 0f, pips = sig.size, plaus = plaus - 0.3f)
         val margin = tm.score - tm.second
         var n = tm.n
         // knapp: Zählung der Flächen als Zünglein an der Waage
@@ -1118,6 +1180,37 @@ class CardFinder(
         }
         if (masked) conf *= 0.75f
         return CardRead(CardSide.UP, Rank.ofPips(n), conf, pips = n, plaus = plaus)
+    }
+
+    /**
+     * Anteil Kartenpapier (hell, kaum farbig) in einem Quadrat um [c] im Bild der letzten Suche.
+     * Damit werden KI-Ecken geprüft, die in keinem Kartenumriss liegen: Ein Index steht immer auf Papier.
+     */
+    fun paperAround(img: ArgbImage, c: Pt, half: Float): Float {
+        val x0 = (c.x - half).toInt().coerceIn(0, img.w - 1)
+        val x1 = (c.x + half).toInt().coerceIn(0, img.w - 1)
+        val y0 = (c.y - half).toInt().coerceIn(0, img.h - 1)
+        val y1 = (c.y + half).toInt().coerceIn(0, img.h - 1)
+        val step = max(1, ((x1 - x0) / 24))
+        var paper = 0
+        var tot = 0
+        var y = y0
+        while (y <= y1) {
+            var x = x0
+            while (x <= x1) {
+                val p = img.px[y * img.w + x]
+                val r = ((p shr 16) and 0xFF) * segGr
+                val g = ((p shr 8) and 0xFF) * segGg
+                val b = (p and 0xFF) * segGb
+                val mx = max(max(r, g), b)
+                val mn = min(min(r, g), b)
+                if (mx >= segThrV && (mx - mn) <= 0.28f * mx) paper++
+                tot++
+                x += step
+            }
+            y += step
+        }
+        return if (tot == 0) 0f else paper.toFloat() / tot
     }
 
     private class LayoutMatch(val n: Int, val score: Float, val second: Float, val secondN: Int)
@@ -1320,6 +1413,9 @@ class CardFinder(
 
         /** Kürzeste Kartenseite im Bild, ab der Symbole sicher gezählt werden können (Pixel). */
         const val MIN_READABLE_PX = 38f
+
+        /** Darunter (Wurzel der Fläche im Bild) wird eine Fläche gar nicht als Karte betrachtet. */
+        const val MIN_CARD_PX = 34f
 
         /** Übliche Symbol-Positionen (x, y relativ zur Karte) für 2 bis 10. */
         private val LAYOUT: Map<Int, FloatArray> = run {

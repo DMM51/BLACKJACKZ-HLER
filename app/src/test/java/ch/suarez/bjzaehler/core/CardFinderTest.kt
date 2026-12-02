@@ -118,3 +118,27 @@ class OverlapAndRollTest {
         assertEquals(40f, cal.pitchDeg, 1.5f)
     }
 }
+
+/** Jetons, Tischaufdruck und weisse Schilder mit Schrift dürfen nicht als Karten zählen. */
+class NotACardTest {
+    @Test
+    fun clutterIsNotCounted() {
+        for (n in listOf("8016", "8001")) {
+            val io = Class.forName("javax.imageio.ImageIO")
+            val img = io.getMethod("read", java.io.InputStream::class.java).invoke(null, javaClass.getResourceAsStream("/scenes/scene_$n.jpg"))!!
+            val w = img.javaClass.getMethod("getWidth").invoke(img) as Int
+            val h = img.javaClass.getMethod("getHeight").invoke(img) as Int
+            val px = img.javaClass.getMethod(
+                "getRGB", Int::class.java, Int::class.java, Int::class.java, Int::class.java, IntArray::class.java, Int::class.java, Int::class.java,
+            ).invoke(img, 0, 0, w, h, null, 0, w) as IntArray
+            val json = javaClass.getResourceAsStream("/scenes/scene_$n.json")!!.bufferedReader().readText()
+            val pitch = Regex("\"tilt\": ([0-9.]+)").find(json)!!.groupValues[1].toFloat()
+            val gts = Regex("\"x\": ([-0-9.e]+), \"y\": ([-0-9.e]+)").findAll(json).map { Pt(it.groupValues[1].toFloat(), it.groupValues[2].toFloat()) }.toList()
+            val cards = CardFinder().find(ArgbImage(w, h, px), TableView.of(w, h, pitch))
+            for (c in cards) {
+                if (c.read.rank == null || c.read.conf < Fusion.MIN_VOTE) continue
+                assertTrue("Scene $n: ${c.read.rank} bei ${c.quad.center} ist keine echte Karte", gts.any { it.dist(c.quad.center) < c.longSide * 0.6f })
+            }
+        }
+    }
+}
