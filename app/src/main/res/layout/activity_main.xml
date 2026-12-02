@@ -197,6 +197,12 @@
                 android:text="⟲" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPlay"
+                style="@style/BJButton"
+                android:contentDescription="Spielmodus ohne Kamera"
+                android:text="🃏" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSettings"
                 style="@style/BJButton"
                 android:contentDescription="Einstellungen"

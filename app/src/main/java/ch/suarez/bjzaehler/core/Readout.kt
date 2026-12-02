@@ -18,16 +18,19 @@ object Readout {
 
     fun handValue(v: HandValue): String = if (v.soft && v.total < 21) "soft ${v.total}" else "${v.total}"
 
-    /** z. B. "Platz 2: Stehen." */
-    fun advice(h: HandInfo, seats: Int): String? {
+    /** z. B. "Platz 2: Stehen." – mit [en] die Casino-Begriffe (Hit, Stand, …). */
+    fun advice(h: HandInfo, seats: Int, en: Boolean = false): String? {
         val a = h.advice ?: return null
-        return "${seatName(h, seats)}: ${a.move.de}."
+        return "${seatName(h, seats)}: ${a.move.word(en)}."
     }
 
-    fun insurance(ins: Boolean): String = if (ins) "Versicherung: ja." else "Versicherung: nein."
+    fun insurance(ins: Boolean, en: Boolean = false): String = when {
+        en -> if (ins) "Insurance." else "No insurance."
+        else -> if (ins) "Versicherung: ja." else "Versicherung: nein."
+    }
 
     /** Alles, was auf dem Bildschirm steht – zur Kontrolle (inkl. gelesener Karten). */
-    fun full(c: CardCounter, round: RoundInfo, seats: Int): String = buildString {
+    fun full(c: CardCounter, round: RoundInfo, seats: Int, en: Boolean = false): String = buildString {
         append("Score ").append(Fmt.spokenInt(c.runningCount)).append(". ")
         append("Realer Score ").append(Fmt.spoken1(c.trueCount)).append(". ")
         append(Fmt.spokenDecks(c.decksRemainingHalf)).append(" übrig. ")
@@ -38,12 +41,12 @@ object Readout {
             append(round.dealer.mapNotNull { it.countedRank?.spoken }.joinToString(", "))
             append(". ")
         }
-        round.insurance?.let { append(insurance(it)).append(' ') }
+        round.insurance?.let { append(insurance(it, en)).append(' ') }
         for (h in round.hands) {
             append(seatName(h, seats)).append(": ")
             append(h.ranks.joinToString(", ") { it.spoken })
             append(", ").append(handValue(h.value))
-            h.advice?.let { append(", ").append(it.move.de) }
+            h.advice?.let { append(", ").append(it.move.word(en)) }
             append(". ")
         }
     }.trim()

@@ -139,6 +139,8 @@ class MainActivity : AppCompatActivity() {
     private var dealerFar = true
     private var speakCount = true
     private var speakAdvice = true
+    private var tipsOnly = true // nur der richtige Zug, ohne Handwert
+    private var tipsEnglish = false // Hit, Stand, Double Down, Split, Insurance
     private var kiOn = true
     private var lensId = ""
     private var setupMode = false
@@ -202,6 +204,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnAdd).setOnClickListener { pickRank("Karte zählen", null) { r -> if (r != null) manualAdd(r) } }
         findViewById<MaterialButton>(R.id.btnShoe).setOnClickListener { confirmNewShoe() }
         findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener { showSettings() }
+        findViewById<MaterialButton>(R.id.btnPlay).setOnClickListener {
+            saveState()
+            startActivity(android.content.Intent(this, PlayActivity::class.java))
+        }
         btnPause.setOnClickListener { togglePause() }
         btnSetupDone.setOnClickListener { endSetup() }
         zoomBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -238,6 +244,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // im Spielmodus geänderte Tipp-Einstellungen übernehmen
+        tipsOnly = prefs.getBoolean(PlayActivity.KEY_TIPS_ONLY, true)
+        tipsEnglish = prefs.getBoolean(PlayActivity.KEY_TIPS_EN, false)
         tilt.start()
     }
 
@@ -513,20 +522,35 @@ class MainActivity : AppCompatActivity() {
             val cx = dealerCards.map { it.quad.center.x }.average().toFloat()
             val v = ch.suarez.bjzaehler.core.Strategy.value(dealerCards.mapNotNull { it.countedRank })
             val ins = round.insurance
-            val small = if (ins != null) (if (ins) "Versicherung: JA" else "Versicherung: nein") else null
+            val small = when (ins) {
+                null -> null
+                true -> if (tipsEnglish) "INSURANCE ✓" else "VERSICHERUNG ✓"
+                false -> if (tipsEnglish) "No insurance" else "Keine Versicherung"
+            }
             chips += OverlayView.Chip(Pt(cx, top - 6f), small, "Dealer ${Readout.handValue(v)}", Color.argb(220, 40, 40, 40), false)
+        } else if (round.hands.any { it.cards.size >= 2 }) {
+            // Ohne Dealerkarte gibt es keine Tipps: zeigen, wo sie fehlt (antippen = von Hand eingeben)
+            val p = lay.dealerPointAt(0.5f)
+            val mid = Pt((lay.center.x + p.x) / 2f, (lay.center.y + p.y) / 2f)
+            view.toImage(mid.x, mid.y)?.let { q ->
+                chips += OverlayView.Chip(q, "antippen", "Dealer-Karte?", Color.rgb(214, 72, 72), false)
+            }
         }
         // Spieler: Vorschlag pro Hand
         for (h in round.hands) {
             val top = h.cards.minOf { it.quad.top }
             val cx = h.cards.map { it.quad.center.x }.average().toFloat()
-            val name = if (seats > 1) "P${h.seat + 1}${if (h.parts > 1) "." + (h.part + 1) else ""} · " else ""
+            val name = if (seats > 1) "P${h.seat + 1}${if (h.parts > 1) "." + (h.part + 1) else ""}" else ""
             val a = h.advice
-            val small = name + Readout.handValue(h.value) + if (a?.deviation == true) " · TC" else ""
+            val small = if (tipsOnly) {
+                name.ifEmpty { null }
+            } else {
+                (if (name.isNotEmpty()) "$name · " else "") + Readout.handValue(h.value) + if (a?.deviation == true) " · TC" else ""
+            }
             val (txt, col, dark) = if (a == null) {
                 Triple("${h.value.total}", Color.argb(200, 40, 40, 40), false)
             } else {
-                Triple(a.move.de.uppercase(), moveColor(a.move), a.move == Move.DOUBLE || a.move == Move.HIT)
+                Triple(a.move.word(tipsEnglish).uppercase(), moveColor(a.move), a.move == Move.DOUBLE || a.move == Move.HIT)
             }
             chips += OverlayView.Chip(Pt(cx, top - 6f), small, txt, col, dark)
         }
@@ -752,12 +776,12 @@ class MainActivity : AppCompatActivity() {
             val key = "${h.seat}/${h.part}/${h.cards.size}"
             if (spokenAdvice[key] == a.move) continue
             spokenAdvice[key] = a.move
-            Readout.advice(h, seats)?.let { pendingAdvice += it }
+            Readout.advice(h, seats, tipsEnglish)?.let { pendingAdvice += it }
         }
         val ins = round.insurance
         if (ins != null && spokenInsurance == null) {
             spokenInsurance = ins
-            pendingAdvice.add(0, Readout.insurance(ins))
+            pendingAdvice.add(0, Readout.insurance(ins, tipsEnglish))
         }
         if (pendingAdvice.isNotEmpty()) scheduleSpeech(ADVICE_DELAY_MS)
     }
@@ -794,7 +818,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Alles vorlesen, was auf dem Bildschirm steht (zur Kontrolle). */
     private fun readAloud() {
-        announcer.speak(Readout.full(counter, round, seats), interrupt = true, force = true)
+        announcer.speak(Readout.full(counter, round, seats, tipsEnglish), interrupt = true, force = true)
     }
 
     private fun confirmNewShoe() {
@@ -1194,6 +1218,23 @@ class MainActivity : AppCompatActivity() {
             speakAdvice = id == R.id.speechAll
             saveState()
         }
+        // Tipps: nur der Zug oder mit Handwert; Deutsch oder Casino-Englisch
+        val tipsGroup = group(R.id.tipsGroup)
+        tipsGroup.check(if (tipsOnly) R.id.tipsOnly else R.id.tipsFull)
+        tipsGroup.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            tipsOnly = id == R.id.tipsOnly
+            saveState()
+            redraw()
+        }
+        val langGroup = group(R.id.langGroup)
+        langGroup.check(if (tipsEnglish) R.id.langEn else R.id.langDe)
+        langGroup.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            tipsEnglish = id == R.id.langEn
+            saveState()
+            redraw()
+        }
         // Objektiv (nur wenn es mehrere gibt)
         val lensGroup = group(R.id.lensGroup)
         if (lensOptions.size > 1) {
@@ -1263,6 +1304,8 @@ class MainActivity : AppCompatActivity() {
             .putBoolean(KEY_CHECK, checkOn)
             .putString(KEY_LENS, lensId)
             .putString(KEY_LAYOUT, layout?.serialize())
+            .putBoolean(PlayActivity.KEY_TIPS_ONLY, tipsOnly)
+            .putBoolean(PlayActivity.KEY_TIPS_EN, tipsEnglish)
             .apply()
     }
 
@@ -1272,6 +1315,8 @@ class MainActivity : AppCompatActivity() {
         dealerFar = prefs.getBoolean(KEY_FAR, true)
         speakCount = prefs.getBoolean(KEY_SPEECH, true)
         speakAdvice = prefs.getBoolean(KEY_ADVICE, true)
+        tipsOnly = prefs.getBoolean(PlayActivity.KEY_TIPS_ONLY, true)
+        tipsEnglish = prefs.getBoolean(PlayActivity.KEY_TIPS_EN, false)
         kiOn = prefs.getBoolean(KEY_KI, true)
         checkOn = prefs.getBoolean(KEY_CHECK, true)
         lensId = prefs.getString(KEY_LENS, "") ?: ""

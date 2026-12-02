@@ -26,6 +26,8 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 - **Tisch wie im Casino:** Die Plätze liegen auf einem flachen Bogen vor dem Dealer (etwa halb so tief wie breit) und sind gleichmässig verteilt. Es gibt 1–7 Plätze. Jeder Platz bekommt einen eigenen Vorschlag: Ziehen, Stehen, Verdoppeln oder Splitten. Bei Ass des Dealers kommt dazu, ob sich eine Versicherung lohnt (TC ≥ +3). Abweichungen nach True Count (Illustrious 18) sind mit „TC“ markiert.
 - **Sprachansage:** Die App sagt nur den Stand und die Vorschläge an, z. B. „Score plus 3, real plus 1,5. Platz 2: Stehen.“
 - **Vorlesen zur Kontrolle (🔊 oder Zählstand antippen):** Die App liest alles vor, was auf dem Bildschirm steht. Dazu gehören die gelesenen Karten jedes Platzes, z. B. „Platz 1: König, Sechs, 16, Ziehen“.
+- **Spielmodus 🃏 (ohne Kamera):** Ein Blackjack-Tisch zum Selbst-Eingeben, ganz ohne Kamera und KI. Einen Platz (oder den Dealer) antippen und die Karte auf der Tastatur drücken. Die Karte zählt sofort, und jede spielende Hand bekommt ihren Tipp: **Ziehen, Stehen, Verdoppeln, Splitten** und bei Ass des Dealers **Versicherung**, nach Basic Strategy und realem Score. Die Auswahl springt beim Austeilen in Casino-Reihenfolge weiter: jeder Platz eine Karte, dann der Dealer, dann jeder Platz die zweite. Danach bleibt sie auf der Hand, bis diese 21 hat, überkauft ist oder ➜ (Weiter) gedrückt wird. **Split** teilt ein Paar in zwei Hände. Der Dealer zeigt «zieht» oder «steht», und am Ende steht bei jeder Hand das Ergebnis. Einen Platz lange drücken macht ihn frei oder besetzt. ⏭ startet eine neue Runde (der Zählstand bleibt), ↶ nimmt alles schrittweise zurück. Der Spielmodus hat einen eigenen Zählstand.
+- **Tipps einstellbar (⚙):** «Nur der Zug» zeigt nur, was richtig ist. «Zug + Handwert» zeigt zusätzlich den Handwert und markiert Abweichungen nach True Count. Die Tipps gibt es auf Deutsch oder mit den Casino-Begriffen (Hit, Stand, Double Down, Split, Insurance).
 - **Karten selbst angeben:** Eine Stelle im Bild antippen, an der eine nicht erkannte Karte liegt. Dann den Wert antippen (2–9, 10/B, A). Die Karte zählt sofort und gehört zum Platz, an dem sie liegt (für den Vorschlag). Eine erkannte Karte antippen, um sie zu korrigieren oder als „Keine Karte“ zu streichen. Mit ＋ zählst du eine Karte ohne Ort, mit ↶ nimmst du die letzte zurück.
 
 ## So stellst du es auf
@@ -55,10 +57,13 @@ Ist der Tisch etwa 2,5 Sekunden leer, beginnt eine neue Runde. Die App sagt dann
 | ＋ | Karte von Hand eintragen |
 | ⏸ | Pause |
 | ⟲ | Neuer Shoe (nach dem Mischen) |
-| ⚙ | Decks, Plätze, Standort des Handys, Plätze einrichten, Sprachansage, Kamera (jede Änderung gilt sofort) |
+| 🃏 | Spielmodus ohne Kamera (📷 führt zurück) |
+| ⚙ | Decks, Plätze, Standort des Handys, Plätze einrichten, Sprachansage, Tipps, Kamera (jede Änderung gilt sofort) |
+
+Fehlt im Kamerabild die Dealerkarte, gibt es keine Tipps. Die App zeigt dann rot «Dealer-Karte?» an der Dealer-Stelle. Antippen und den Wert wählen, dann erscheinen die Tipps.
 
 ## Strategie-Regeln
-Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach Split ist erlaubt, Surrender gibt es nicht. Dazu kommen die Illustrious-18-Abweichungen, z. B. 16 gegen 10 stehen ab TC > 0 oder 12 gegen 3 stehen ab TC +2.
+Die Regeln gelten im Kamera- und im Spielmodus gleich. Jedes Feld der Tabelle ist durch Tests abgesichert. Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach Split ist erlaubt, Surrender gibt es nicht. Dazu kommen die Illustrious-18-Abweichungen, z. B. 16 gegen 10 stehen ab TC > 0 oder 12 gegen 3 stehen ab TC +2.
 
 ## Grenzen dieser Testversion
 - Getestet mit synthetischen Schrägansichten, nicht mit jedem echten Kartendeck. Ungewöhnliche Kartenbilder können anders gelesen werden. Dann hilft die KI-Kontrolle, die Korrektur per Antippen und das Vorlesen.
@@ -73,6 +78,7 @@ Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach S
 - `core/TableTracker.kt` – Karten verfolgen, jede genau einmal zählen, Kontrollbild einarbeiten
 - `core/TableLayout.kt` – halbrunder Tisch mit Plätzen
 - `core/Round.kt`, `core/Strategy.kt` – Hände, Vorschläge
+- `core/PlayGame.kt`, `PlayActivity.kt`, `PlayTableView.kt` – Spielmodus (Tisch, Plätze, Eingabe, Tipps)
 - `core/Readout.kt` – Sätze für die Sprachausgabe
 - `CardDetector.kt` – KI-Kontrolle (ONNX Runtime)
 - `MainActivity.kt`, `OverlayView.kt`, `TiltSensor.kt`, `Announcer.kt` – Kamera, Anzeige, Sensor, Sprache

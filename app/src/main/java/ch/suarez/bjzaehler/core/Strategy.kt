@@ -1,12 +1,16 @@
 package ch.suarez.bjzaehler.core
 
-enum class Move(val de: String) {
-    HIT("Ziehen"),
-    STAND("Stehen"),
-    DOUBLE("Verdoppeln"),
-    SPLIT("Splitten"),
-    BUST("Überkauft"),
-    BLACKJACK("Blackjack!"),
+enum class Move(val de: String, val en: String) {
+    HIT("Ziehen", "Hit"),
+    STAND("Stehen", "Stand"),
+    DOUBLE("Verdoppeln", "Double Down"),
+    SPLIT("Splitten", "Split"),
+    BUST("Überkauft", "Bust"),
+    BLACKJACK("Blackjack!", "Blackjack!"),
+    ;
+
+    /** Anzeige-/Sprachwort: Deutsch oder die englischen Casino-Begriffe. */
+    fun word(english: Boolean): String = if (english) en else de
 }
 
 data class HandValue(val total: Int, val soft: Boolean)

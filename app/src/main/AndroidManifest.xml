@@ -32,5 +32,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Spielmodus: Tisch zum Selbst-Eingeben, ohne Kamera -->
+        <activity
+            android:name=".PlayActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false"
+            android:screenOrientation="portrait" />
     </application>
 </manifest>

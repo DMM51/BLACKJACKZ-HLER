@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spielmodus: Tisch oben, Zählstand, Karten-Tastatur und Knöpfe unten. Ohne Kamera. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:orientation="vertical">
+
+    <ch.suarez.bjzaehler.PlayTableView
+        android:id="@+id/playTable"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:contentDescription="Blackjack-Tisch. Platz antippen zum Auswählen, lange drücken für frei oder besetzt." />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="6dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="4dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <!-- Zählstand (antippen = alles vorlesen) -->
+            <LinearLayout
+                android:id="@+id/countPanel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="2"
+                android:background="@drawable/bg_panel"
+                android:contentDescription="Zählstand"
+                android:orientation="horizontal"
+                android:paddingVertical="4dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:letterSpacing="0.12"
+                        android:text="SCORE"
+                        android:textColor="@color/muted"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/runningText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:accessibilityLiveRegion="polite"
+                        android:includeFontPadding="false"
+                        android:text="0"
+                        android:textColor="@color/text"
+                        android:textSize="38sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:letterSpacing="0.12"
+                        android:text="REAL"
+                        android:textColor="@color/muted"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/trueText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:accessibilityLiveRegion="polite"
+                        android:includeFontPadding="false"
+                        android:text="0,0"
+                        android:textColor="@color/text"
+                        android:textSize="38sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Restdecks / Einsatz / Vorteil -->
+            <GridLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_weight="1.2"
+                android:columnCount="2"
+                android:paddingStart="10dp">
+
+                <TextView style="@style/InfoKey" android:text="Decks" />
+
+                <TextView
+                    android:id="@+id/decksText"
+                    style="@style/InfoVal"
+                    android:text="6" />
+
+                <TextView style="@style/InfoKey" android:text="Einsatz" />
+
+                <TextView
+                    android:id="@+id/betText"
+                    style="@style/InfoVal"
+                    android:text="1×" />
+
+                <TextView style="@style/InfoKey" android:text="Vorteil" />
+
+                <TextView
+                    android:id="@+id/edgeText"
+                    style="@style/InfoVal"
+                    android:text="−0,5 %" />
+            </GridLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/BtnRow"
+            android:layout_marginTop="6dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k2"
+                style="@style/BJKey"
+                android:contentDescription="Zwei"
+                android:text="2" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k3"
+                style="@style/BJKey"
+                android:contentDescription="Drei"
+                android:text="3" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k4"
+                style="@style/BJKey"
+                android:contentDescription="Vier"
+                android:text="4" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k5"
+                style="@style/BJKey"
+                android:contentDescription="Fünf"
+                android:text="5" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k6"
+                style="@style/BJKey"
+                android:contentDescription="Sechs"
+                android:text="6" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSplit"
+                style="@style/BJAction"
+                android:contentDescription="Teilen"
+                android:text="Split" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/BtnRow">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k7"
+                style="@style/BJKey"
+                android:contentDescription="Sieben"
+                android:text="7" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k8"
+                style="@style/BJKey"
+                android:contentDescription="Acht"
+                android:text="8" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k9"
+                style="@style/BJKey"
+                android:contentDescription="Neun"
+                android:text="9" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/k10"
+                style="@style/BJKey"
+                android:contentDescription="Zehn oder Bild"
+                android:text="10/B" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/kA"
+                style="@style/BJKey"
+                android:contentDescription="Ass"
+                android:text="A" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnNext"
+                style="@style/BJAction"
+                android:contentDescription="Weiter zum nächsten Platz"
+                android:text="➜" />
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/BtnRow"
+            android:layout_marginTop="2dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCamera"
+                style="@style/BJButton"
+                android:contentDescription="Zurück zur Kamera"
+                android:text="📷" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUndo"
+                style="@style/BJButton"
+                android:contentDescription="Letzte Karte zurücknehmen"
+                android:text="↶" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRound"
+                style="@style/BJButton"
+                android:contentDescription="Neue Runde"
+                android:text="⏭" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnShoe"
+                style="@style/BJButton"
+                android:contentDescription="Neuer Shoe"
+                android:text="⟲" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSettings"
+                style="@style/BJButton"
+                android:contentDescription="Einstellungen"
+                android:text="⚙" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
