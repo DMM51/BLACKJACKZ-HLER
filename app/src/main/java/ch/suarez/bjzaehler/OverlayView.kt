@@ -234,7 +234,8 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             }
             return if (started) path else null
         }
-        val inner = lay.dealerFrac * lay.radius
+        // Spielerband zwischen Dealer-Zone und etwas ausserhalb des Bogens
+        val inner = lay.radius * 0.62f
         val outer = lay.radius * 1.25f
 
         if (s.setup) {
@@ -253,7 +254,20 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         }
 
         // Dealer-Zone
-        arc(inner)?.let { canvas.drawPath(it, dealerPaint) }
+        run {
+            val path = Path()
+            var started = false
+            for (i in 0..32) {
+                val q = img(lay.dealerPointAt(i / 32f)) ?: continue
+                if (!started) {
+                    path.moveTo(q.first, q.second)
+                    started = true
+                } else {
+                    path.lineTo(q.first, q.second)
+                }
+            }
+            if (started) canvas.drawPath(path, dealerPaint)
+        }
         // Platz-Grenzen
         for (i in 1 until lay.seats) {
             val t = i.toFloat() / lay.seats
@@ -276,12 +290,15 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             canvas.drawText("${i + 1}", x, y + seatText.textSize * 0.36f, seatText)
         }
         if (s.setup) {
-            img(lay.center)?.let { canvas.drawCircle(it.first, it.second, 12f * d, handlePaint) }
-            img(lay.pointAt(0.5f, lay.radius))?.let { canvas.drawCircle(it.first, it.second, 12f * d, handlePaint) }
+            // Griffe: Dealer-Punkt, Breite (Bogenende), Tiefe (Bogenmitte)
+            for (h in setupHandles(lay)) img(h)?.let { canvas.drawCircle(it.first, it.second, 12f * d, handlePaint) }
         }
     }
 
     companion object {
+        /** Griffe zum Einrichten: 0 = Dealer-Punkt, 1 = Breite, 2 = Tiefe (Tisch-Koordinaten). */
+        fun setupHandles(lay: TableLayout): List<Pt> = listOf(lay.center, lay.pointAt(0f, lay.radius), lay.pointAt(0.5f, lay.radius))
+
         fun lighten(c: Int, f: Float): Int = Color.rgb(
             min(255, (Color.red(c) + (255 - Color.red(c)) * f).toInt()),
             min(255, (Color.green(c) + (255 - Color.green(c)) * f).toInt()),

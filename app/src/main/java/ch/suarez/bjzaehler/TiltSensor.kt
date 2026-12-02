@@ -46,8 +46,8 @@ class TiltSensor(context: Context) : SensorEventListener {
         if (n < 1f) return
         // Rückkamera schaut entlang -z: Neigung unter die Waagrechte = asin(z / g)
         pitchDeg = Math.toDegrees(asin((g[2] / n).coerceIn(-1f, 1f).toDouble())).toFloat()
-        // Querformat: lange Geräteachse (y) liegt waagrecht, wenn das Handy nicht schief steht
-        rollDeg = Math.toDegrees(asin((g[1] / n).coerceIn(-1f, 1f).toDouble())).toFloat()
+        // Hochformat: kurze Geräteachse (x) liegt waagrecht, wenn das Handy nicht schief steht
+        rollDeg = Math.toDegrees(asin((g[0] / n).coerceIn(-1f, 1f).toDouble())).toFloat()
         valid = true
     }
 

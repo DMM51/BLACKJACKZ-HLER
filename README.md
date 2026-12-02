@@ -1,6 +1,6 @@
 # BJ Zähler – Blackjack-Kartenzähler (Android, Trainings-App)
 
-Die Handykamera schaut schräg auf den Tisch, erkennt jede **ganze Karte** und zählt nach **Hi-Lo**. Die App zeigt Score (Running Count) und realen Score (True Count) an und sagt beides an. Für jeden Platz am halbrunden Tisch zeigt sie einen Zug-Vorschlag. Alles läuft offline auf dem Handy.
+Die Handykamera schaut schräg auf den Tisch, erkennt jede **ganze Karte** und zählt nach **Hi-Lo**. Die App zeigt Score (Running Count) und realen Score (True Count) an und sagt beides an. Für jeden Platz am Tisch (flacher Bogen wie im Casino) zeigt sie einen Zug-Vorschlag. Alles läuft offline auf dem Handy.
 
 > Nur für Training und Heimspiele. In Casinos sind Geräte am Tisch verboten (in Nevada sogar strafbar), und Online-Casinos sperren Konten, die Zusatz-Software verwenden.
 
@@ -21,17 +21,17 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 - **Schräger Blick:** Ein Lagesensor misst die Neigung des Handys. Die App gleicht sie anhand der Karten selbst fein ab.
 - **Automatischer Fokus** auf die Karten (neue Karten zuerst), ohne Tippen.
 - **Score, realer Score, Restdecks, Einsatz-Empfehlung (TC − 1 Einheiten) und Vorteil**
-- **Halbrunder Tisch:** 1–7 Plätze. Jeder Platz bekommt einen eigenen Vorschlag: Ziehen, Stehen, Verdoppeln oder Splitten. Bei Ass des Dealers kommt dazu, ob sich eine Versicherung lohnt (TC ≥ +3). Abweichungen nach True Count (Illustrious 18) sind mit „TC“ markiert.
+- **Tisch wie im Casino:** Die Plätze liegen auf einem flachen Bogen vor dem Dealer (etwa halb so tief wie breit) und sind gleichmässig verteilt. Es gibt 1–7 Plätze. Jeder Platz bekommt einen eigenen Vorschlag: Ziehen, Stehen, Verdoppeln oder Splitten. Bei Ass des Dealers kommt dazu, ob sich eine Versicherung lohnt (TC ≥ +3). Abweichungen nach True Count (Illustrious 18) sind mit „TC“ markiert.
 - **Sprachansage:** Die App sagt nur den Stand und die Vorschläge an, z. B. „Score plus 3, real plus 1,5. Platz 2: Stehen.“
 - **Vorlesen zur Kontrolle (🔊 oder Zählstand antippen):** Die App liest alles vor, was auf dem Bildschirm steht. Dazu gehören die gelesenen Karten jedes Platzes, z. B. „Platz 1: König, Sechs, 16, Ziehen“.
 - **Korrektur:** Eine Karte im Bild antippen, dann den richtigen Rang wählen (oder „Keine Karte“). Mit ＋ trägst du eine verpasste Karte ein, mit ↶ nimmst du die letzte zurück.
 
 ## So stellst du es auf
-1. **Handy im Querformat** in einen Ständer, etwa 30–60 cm über der Tischkante, Kamera **schräg nach unten** auf den Tisch (mindestens etwa 30° steil).
+1. **Handy hochkant** in einen Ständer, etwa 30–60 cm über der Tischkante, Kamera **schräg nach unten** auf den Tisch (mindestens etwa 30° steil).
 2. **Dunkles Tuch** (z. B. grüner Filz) als Unterlage. Auf hellen Tischen findet die App die weissen Karten nicht.
 3. Karten **nebeneinander mit kleinem Abstand** legen, nicht überlappend. Überlappende Karten haben keinen vollständigen Umriss und werden nicht gezählt. Sie bekommen dann keinen grünen Rahmen.
 4. In ⚙ die **Anzahl Plätze** wählen und angeben, wo das Handy steht (bei den Spielern oder beim Dealer).
-5. **Tisch einrichten** (in ⚙): Den Dealer-Punkt dorthin ziehen, wo der Dealer seine Karten hinlegt. Dann am Rand ziehen, bis der Halbkreis die Spielerplätze abdeckt.
+5. **Tisch einrichten:** Passen die Plätze nicht, passt die App den Tisch einmal pro Runde selbst an die liegenden Karten an (Dealer = vorderste Karten in der Mitte). Von Hand geht es unter ⚙ → „Tisch an liegende Karten anpassen“ oder „Tisch einrichten“. Dort gibt es drei Punkte zum Ziehen: **Dealer-Punkt**, **Breite** (Bogenende) und **Tiefe** (Bogenmitte, flacher oder runder).
 
 | Rahmen | Bedeutung |
 |---|---|

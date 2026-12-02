@@ -162,7 +162,9 @@ class MainActivity : AppCompatActivity() {
     private var lastFocusX = -1e6f
     private var lastFocusY = -1e6f
 
-    private var dragTarget = 0 // Tisch einrichten: 1 = Dealer-Punkt, 2 = Rand
+    private var dragTarget = 0 // Tisch einrichten: 1 = Dealer-Punkt, 2 = Breite, 3 = Tiefe
+    private var layoutCustom = false // vom Benutzer eingerichtet: nicht automatisch anpassen
+    private var autoFitDone = false // pro Runde höchstens einmal automatisch anpassen
 
     private val prefs by lazy { getSharedPreferences("bj_zaehler", Context.MODE_PRIVATE) }
 
@@ -476,7 +478,16 @@ class MainActivity : AppCompatActivity() {
         kiWanted = tracker.all.any { !it.counted && !it.faceDown && !it.manual }
 
         round = RoundBuilder.build(tracker.all, lay, f.view, counter.trueCount, now, max(LIVE_MS, tracker.frameInterval * 4))
-        drawOverlay(f.view, lay)
+        // Passt der Tisch nicht zu den Karten (z. B. alles an einem Platz)? Einmal pro Runde an die Karten anpassen.
+        if (!layoutCustom && !autoFitDone && layoutLooksWrong(lay, now)) {
+            fitLayout(f.view, now)?.let { fit ->
+                layout = fit
+                autoFitDone = true
+                saveState()
+                round = RoundBuilder.build(tracker.all, fit, f.view, counter.trueCount, now, max(LIVE_MS, tracker.frameInterval * 4))
+            }
+        }
+        drawOverlay(f.view, layout ?: lay)
         updateAdviceSpeech()
         autoFocus(f.obs, now)
         updateStatus(f)
@@ -485,15 +496,35 @@ class MainActivity : AppCompatActivity() {
         maybeCheck(now)
     }
 
+    /** Dealer-Zone leer oder alle Spielerkarten an einem Platz, obwohl mehrere Plätze eingestellt sind. */
+    private fun layoutLooksWrong(lay: TableLayout, now: Long): Boolean {
+        val live = tracker.all.filter { now - it.lastSeen < LIVE_MS && it.counted && it.tablePos != null }
+        if (live.size < 3) return false
+        val zones = live.map { lay.zoneOf(it.tablePos!!) }
+        val players = zones.filter { it != TableLayout.DEALER }
+        val noDealer = zones.none { it == TableLayout.DEALER }
+        val oneSeat = seats > 1 && players.size >= 3 && players.distinct().size == 1
+        return noDealer || oneSeat
+    }
+
+    /** Tisch an die liegenden Karten anpassen (Dealer = vorderste Reihe in der Mitte). */
+    private fun fitLayout(v: TableView, now: Long): TableLayout? {
+        val live = tracker.all.filter { now - it.lastSeen < LIVE_MS && (it.counted || it.faceDown) && it.tablePos != null }
+        val lens = live.mapNotNull { c -> TableView.sides(v, c.quad)?.let { max(it.first, it.second) } }.sorted()
+        if (lens.isEmpty()) return null
+        return TableLayout.fitToCards(live.map { it.tablePos!! }, lens[lens.size / 2], seats, dealerFar)
+    }
+
     private fun updateStatus(f: Frame) {
         if (setupMode) {
-            statusText.text = "Tisch einrichten: Punkt = Dealer, Rand = Grösse · ✓ in ⚙"
+            statusText.text = "Tisch einrichten: Punkte ziehen (Dealer · Breite · Tiefe), fertig in ⚙"
             return
         }
         val p = if (tilt.valid) tilt.pitchDeg else 50f
         statusText.text = when {
             tilt.valid && p < 22f -> "Handy steiler nach unten richten"
             tilt.valid && abs(tilt.rollDeg) > 12f -> "Handy gerade ausrichten"
+            layout?.let { layoutLooksWrong(it, SystemClock.elapsedRealtime()) } == true -> "Plätze passen nicht: ⚙ → Tisch einrichten"
             f.small -> "Karten klein – näher oder zoomen"
             else -> {
                 val n = tracker.all.count { it.counted && SystemClock.elapsedRealtime() - it.lastSeen < LIVE_MS }
@@ -589,13 +620,30 @@ class MainActivity : AppCompatActivity() {
         val t = v.toTable(p.first, p.second) ?: return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val c = v.toImage(lay.center.x, lay.center.y)
-                dragTarget = if (c != null && hypot(c.x - p.first, c.y - p.second) < imgW * 0.06f) 1 else 2
+                // nächster Griff: Dealer-Punkt, Breite oder Tiefe
+                var best = 1
+                var bd = Float.MAX_VALUE
+                OverlayView.setupHandles(lay).forEachIndexed { i, hp ->
+                    val q = v.toImage(hp.x, hp.y) ?: return@forEachIndexed
+                    val dd = hypot(q.x - p.first, q.y - p.second)
+                    if (dd < bd) {
+                        bd = dd
+                        best = i + 1
+                    }
+                }
+                dragTarget = best
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                if (dragTarget == 1) lay.center = t else lay.radius = lay.center.dist(t).coerceAtLeast(0.05f)
+                when (dragTarget) {
+                    1 -> lay.center = t
+                    2 -> lay.radius = abs(t.x - lay.center.x).coerceAtLeast(0.05f)
+                    else -> lay.depth = abs(t.y - lay.center.y) / lay.radius
+                }
                 drawOverlay(v, lay)
-                if (ev.actionMasked == MotionEvent.ACTION_UP) saveState()
+                if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                    layoutCustom = true
+                    saveState()
+                }
             }
         }
         return true
@@ -759,6 +807,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onRoundCleared() {
+        autoFitDone = false
         spokenProblems.clear()
         hints = emptyList()
         spokenAdvice.clear()
@@ -1087,6 +1136,17 @@ class MainActivity : AppCompatActivity() {
         box.addView(swKi)
         box.addView(swCheck)
 
+        var fitRequested = false
+        val fitButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Tisch an liegende Karten anpassen"
+            setOnClickListener {
+                fitRequested = true
+                text = "✓ wird angepasst"
+                isEnabled = false
+            }
+        }
+        box.addView(fitButton)
+
         val lensPicker = if (lensOptions.size > 1) {
             box.addView(label("Objektiv"))
             picker(
@@ -1112,6 +1172,7 @@ class MainActivity : AppCompatActivity() {
             if (newFar != dealerFar) {
                 dealerFar = newFar
                 seats = newSeats
+                layoutCustom = false
                 layout = if (v != null) TableLayout.defaultFor(v, imgW, imgH, seats, dealerFar) else null
             } else if (newSeats != seats) {
                 seats = newSeats
@@ -1121,6 +1182,16 @@ class MainActivity : AppCompatActivity() {
             if (newLens != lensId) {
                 lensId = newLens
                 startCamera()
+            }
+            if (fitRequested && v != null) {
+                val fit = fitLayout(v, SystemClock.elapsedRealtime())
+                if (fit != null) {
+                    layout = fit
+                    layoutCustom = true
+                    android.widget.Toast.makeText(this, "Tisch angepasst", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    android.widget.Toast.makeText(this, "Zu wenig Karten: Dealer und mind. 2 Spielerkarten hinlegen", android.widget.Toast.LENGTH_LONG).show()
+                }
             }
             spokenAdvice.clear()
             saveState()
@@ -1163,6 +1234,7 @@ class MainActivity : AppCompatActivity() {
             .putBoolean(KEY_CHECK, checkOn)
             .putString(KEY_LENS, lensId)
             .putString(KEY_LAYOUT, layout?.serialize())
+            .putBoolean(KEY_LAYOUT_CUSTOM, layoutCustom)
             .apply()
     }
 
@@ -1175,6 +1247,7 @@ class MainActivity : AppCompatActivity() {
         kiOn = prefs.getBoolean(KEY_KI, true)
         checkOn = prefs.getBoolean(KEY_CHECK, true)
         lensId = prefs.getString(KEY_LENS, "") ?: ""
+        layoutCustom = prefs.getBoolean(KEY_LAYOUT_CUSTOM, false)
         layout = TableLayout.parse(prefs.getString(KEY_LAYOUT, null))?.also {
             it.seats = seats
             it.dealerFar = dealerFar
@@ -1200,6 +1273,7 @@ class MainActivity : AppCompatActivity() {
         private const val HINT_MS = 6000L
         private const val MAX_CHECK_W = 3840
         private const val KEY_LENS = "lens"
-        private const val KEY_LAYOUT = "layout3"
+        private const val KEY_LAYOUT = "layout4"
+        private const val KEY_LAYOUT_CUSTOM = "layout4_custom"
     }
 }

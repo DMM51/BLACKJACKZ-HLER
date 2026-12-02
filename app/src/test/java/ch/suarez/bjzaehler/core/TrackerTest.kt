@@ -107,3 +107,34 @@ class TrackerTest {
         }
     }
 }
+
+class LayoutTest {
+    @Test
+    fun seatsEvenlySpacedOnFlatArc() {
+        val lay = TableLayout(seats = 7, dealerFar = true, center = Pt(0f, 2f), radius = 1f, depth = 0.55f)
+        val pts = (0 until 7).map { lay.seatCenter(it) }
+        val gaps = pts.zipWithNext { a, b -> a.dist(b) }
+        val avg = gaps.average().toFloat()
+        gaps.forEach { assertEquals(avg, it, avg * 0.03f) }
+        // flach: Bogenmitte nur gut halb so tief wie breit
+        assertEquals(0.55f, 2f - lay.pointAt(0.5f, 1f).y, 0.01f)
+        // jede Platzmitte wird ihrem Platz zugeordnet
+        pts.forEachIndexed { i, p -> assertEquals(i, lay.zoneOf(p)) }
+    }
+
+    @Test
+    fun fitsTableToCards() {
+        // Dealer oben in der Mitte, drei Spieler auf einem flachen Bogen davor
+        val len = 0.1f
+        val dealer = listOf(Pt(-0.05f, 2f), Pt(0.05f, 2f))
+        val p1 = listOf(Pt(0.55f, 1.8f), Pt(0.62f, 1.82f))
+        val p2 = listOf(Pt(-0.05f, 1.6f), Pt(0.05f, 1.6f))
+        val p3 = listOf(Pt(-0.6f, 1.8f), Pt(-0.53f, 1.79f))
+        val lay = TableLayout.fitToCards(dealer + p1 + p2 + p3, len, 3, true)!!
+        dealer.forEach { assertEquals(TableLayout.DEALER, lay.zoneOf(it)) }
+        p1.forEach { assertEquals(0, lay.zoneOf(it)) }
+        p2.forEach { assertEquals(1, lay.zoneOf(it)) }
+        p3.forEach { assertEquals(2, lay.zoneOf(it)) }
+        assertTrue(lay.depth < 0.8f)
+    }
+}

@@ -38,6 +38,9 @@ class TableView(val pitchDeg: Float, val focal: Float, val cx: Float, val cy: Fl
 
     fun withPitch(p: Float) = TableView(p, focal, cx, cy)
 
+    /** Bildzeile des Horizonts (darüber ist kein Tisch); negativ = Horizont über dem Bild. */
+    fun horizonY(): Float = cy - focal * (st / ct.coerceAtLeast(1e-4f))
+
     companion object {
         /** Typische Brennweite eines Hauptobjektivs (ca. 70° Bildwinkel horizontal). */
         fun defaultFocal(imgW: Int, imgH: Int): Float = max(imgW, imgH) * 0.72f

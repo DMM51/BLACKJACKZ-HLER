@@ -39,7 +39,7 @@ data class FoundCard(val quad: Quad, val longSide: Float, val read: CardRead)
  *    Bild (Bube/Dame/König) oder Rückseite (verdeckt, wird nicht gezählt)
  */
 class CardFinder(
-    /** Arbeitsbreite für die Flächensuche (Pixel). */
+    /** Arbeitsgrösse (lange Bildseite) für die Flächensuche in Pixeln. */
     var segWidth: Int = 960,
 ) {
     /** Geschätzte Kartenfläche (entzerrt, volle Auflösung) aus den letzten Bildern. */
@@ -79,7 +79,7 @@ class CardFinder(
      * @param view Blick der Kamera auf den Tisch (Neigung aus dem Lagesensor).
      */
     fun find(img: ArgbImage, view: TableView): List<FoundCard> {
-        val ds = max(1, (img.w.toFloat() / segWidth).roundToInt())
+        val ds = max(1, (max(img.w, img.h).toFloat() / segWidth).roundToInt()) // Hoch- und Querformat
         val sw = img.w / ds
         val sh = img.h / ds
         val n = sw * sh
