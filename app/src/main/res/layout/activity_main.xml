@@ -23,35 +23,17 @@
             android:layout_height="match_parent"
             android:contentDescription="Tisch mit erkannten Karten. Karte antippen zum Korrigieren." />
 
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|start"
-            android:layout_marginStart="6dp"
-            android:layout_marginTop="6dp"
-            android:layout_marginEnd="56dp"
-            android:background="@drawable/bg_chip"
-            android:maxLines="2"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="3dp"
-            android:text="Kamera startet …"
-            android:textColor="@color/text"
-            android:textSize="12sp" />
-
+        <!-- nur beim Einrichten der Plätze sichtbar -->
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnTorch"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_gravity="top|end"
-            android:layout_margin="4dp"
-            android:contentDescription="Licht"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:padding="0dp"
-            android:text="💡"
-            android:textSize="16sp" />
+            android:id="@+id/btnSetupDone"
+            android:layout_width="wrap_content"
+            android:layout_height="56dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="44dp"
+            android:paddingHorizontal="28dp"
+            android:text="✓ Fertig"
+            android:textSize="18sp"
+            android:visibility="gone" />
 
         <SeekBar
             android:id="@+id/zoomBar"

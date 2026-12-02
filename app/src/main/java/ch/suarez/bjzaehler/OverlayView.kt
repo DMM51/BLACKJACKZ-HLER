@@ -291,7 +291,20 @@ class OverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         }
         if (s.setup) {
             // Griffe: Dealer-Punkt, Breite (Bogenende), Tiefe (Bogenmitte)
-            for (h in setupHandles(lay)) img(h)?.let { canvas.drawCircle(it.first, it.second, 12f * d, handlePaint) }
+            val names = listOf("Dealer", "Breite", "Tiefe")
+            setupHandles(lay).forEachIndexed { i, h ->
+                img(h)?.let {
+                    canvas.drawCircle(it.first, it.second, 14f * d, handlePaint)
+                    val tw = labelText.measureText(names[i])
+                    canvas.drawRoundRect(RectF(it.first - tw / 2 - 4 * d, it.second + 16 * d, it.first + tw / 2 + 4 * d, it.second + 20 * d + labelText.textSize), 4 * d, 4 * d, labelBg)
+                    canvas.drawText(names[i], it.first - tw / 2, it.second + 17 * d + labelText.textSize, labelText)
+                }
+            }
+            // Anleitung oben
+            val hint = "Gelbe Punkte mit dem Finger ziehen"
+            val tw = labelText.measureText(hint)
+            canvas.drawRoundRect(RectF(width / 2f - tw / 2 - 10 * d, 10 * d, width / 2f + tw / 2 + 10 * d, 18 * d + labelText.textSize + 6 * d), 8 * d, 8 * d, labelBg)
+            canvas.drawText(hint, width / 2f - tw / 2, 14 * d + labelText.textSize + 2 * d, labelText)
         }
     }
 

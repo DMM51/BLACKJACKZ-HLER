@@ -170,12 +170,15 @@ class TableTracker(
     var checkWeight: Float = 2f,
     /** So lange wartet eine nur im Kontrollbild gesehene Karte auf die zweite Sichtung. */
     var checkTtlMs: Long = 5000,
+    /** Von Hand eingetragene Karten bleiben liegen; ohne Kamera-Karten verfallen sie nach dieser Zeit. */
+    var manualTtlMs: Long = 45000,
 ) {
     private val cards = ArrayList<TableCard>()
     private val graveyard = ArrayList<TableCard>()
     private var nextId = 1L
     private var lastNonEmpty = 0L
     private var lastUpdate = 0L
+    private var lastManualAt = 0L
 
     /** Geglätteter Abstand zwischen zwei Bildern (ms). */
     var frameInterval = 0L
@@ -207,6 +210,7 @@ class TableTracker(
         c.countedRank = rank
         c.countedAt = now
         cards += c
+        lastManualAt = now
         return c
     }
 
@@ -220,7 +224,11 @@ class TableTracker(
         lastUpdate = now
 
         if (obs.isEmpty()) {
-            if (cards.isNotEmpty() && lastNonEmpty > 0 && now - lastNonEmpty >= max(emptyResetMs, frameInterval * 3)) {
+            // Tisch leer -> neue Runde (von Hand eingetragene Karten erst, wenn sie eine Weile ruhen)
+            val camEmpty = lastNonEmpty > 0 && now - lastNonEmpty >= max(emptyResetMs, frameInterval * 3) &&
+                now - lastManualAt >= emptyResetMs
+            val manualStale = cards.all { it.manual } && now - lastManualAt >= manualTtlMs
+            if (cards.isNotEmpty() && (camEmpty || manualStale)) {
                 val had = cards.any { it.counted }
                 cards.clear()
                 graveyard.clear()
@@ -387,6 +395,7 @@ class TableTracker(
         val it = cards.iterator()
         while (it.hasNext()) {
             val c = it.next()
+            if (c.manual) continue // bleibt bis zur nächsten Runde
             val ttl = when {
                 c.counted -> countedTtlMs
                 c.checkFrames > 0 -> max(checkTtlMs, frameInterval * 3)

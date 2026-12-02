@@ -92,3 +92,31 @@ class CheckTest {
         assertEquals(1, singles.size)
     }
 }
+
+class ManualCardTest {
+    private fun quadAt(cx: Float, cy: Float) =
+        Quad(listOf(Pt(cx - 30, cy - 42), Pt(cx + 30, cy - 42), Pt(cx + 30, cy + 42), Pt(cx - 30, cy + 42)))
+
+    @Test
+    fun manualCardStaysAndIsNotRecounted() {
+        val tr = TableTracker()
+        var t = 1000L
+        val c = tr.addManual(quadAt(300f, 300f), Pt(0.3f, 0.3f), 84f, Rank.SEVEN, t)
+        // Kamera sieht nichts: Karte bleibt (gehört weiter zur Hand)
+        repeat(40) { t += 150; tr.update(emptyList(), t) }
+        assertTrue(tr.all.contains(c))
+        // Kamera erkennt die Karte später doch: keine zweite Zählung
+        var counted = 0
+        repeat(8) {
+            t += 150
+            counted += tr.update(listOf(CardObs(quadAt(302f, 299f), Pt(0.3f, 0.3f), 84f, CardSide.UP, listOf(Rank.SEVEN to 0.9f))), t)
+                .count { it is TableEvent.Counted }
+        }
+        assertEquals(0, counted)
+        // ohne weitere Eingaben verfällt sie irgendwann (neue Runde)
+        var cleared = false
+        repeat(400) { t += 150; if (tr.update(emptyList(), t).any { it is TableEvent.RoundCleared }) cleared = true }
+        assertTrue(cleared)
+        assertTrue(tr.all.isEmpty())
+    }
+}

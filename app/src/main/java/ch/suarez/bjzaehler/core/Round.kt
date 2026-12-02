@@ -44,7 +44,7 @@ object RoundBuilder {
         now: Long,
         liveMs: Long,
     ): RoundInfo {
-        val live = cards.filter { now - it.lastSeen <= liveMs && (it.counted || it.faceDown) && it.tablePos != null }
+        val live = cards.filter { (now - it.lastSeen <= liveMs || it.manual) && (it.counted || it.faceDown) && it.tablePos != null }
         if (live.isEmpty()) return RoundInfo.EMPTY
 
         // Kartenlänge auf dem Tisch (für das Gruppieren in Hände)

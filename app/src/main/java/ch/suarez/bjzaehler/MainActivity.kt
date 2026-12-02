@@ -19,12 +19,9 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.GridLayout
 import android.widget.LinearLayout
-import android.widget.NumberPicker
-import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.Camera
@@ -70,7 +67,6 @@ import ch.suarez.bjzaehler.core.TableView
 import ch.suarez.bjzaehler.core.Tile
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -83,14 +79,13 @@ class MainActivity : AppCompatActivity() {
     // ---- Views ----
     private lateinit var previewView: PreviewView
     private lateinit var overlay: OverlayView
-    private lateinit var statusText: TextView
     private lateinit var runningText: TextView
     private lateinit var trueText: TextView
     private lateinit var decksText: TextView
     private lateinit var betText: TextView
     private lateinit var edgeText: TextView
     private lateinit var btnPause: MaterialButton
-    private lateinit var btnTorch: MaterialButton
+    private lateinit var btnSetupDone: MaterialButton
     private lateinit var zoomBar: SeekBar
 
     // ---- Logik (Hauptthread) ----
@@ -146,7 +141,6 @@ class MainActivity : AppCompatActivity() {
     private var speakAdvice = true
     private var kiOn = true
     private var lensId = ""
-    private var torchOn = false
     private var setupMode = false
 
     // ---- Ansage ----
@@ -164,14 +158,14 @@ class MainActivity : AppCompatActivity() {
     private var lastFocusY = -1e6f
 
     private var dragTarget = 0 // Tisch einrichten: 1 = Dealer-Punkt, 2 = Breite, 3 = Tiefe
-    private var layoutCustom = false // vom Benutzer eingerichtet: nicht automatisch anpassen
-    private var autoFitDone = false // pro Runde höchstens einmal automatisch anpassen
+    private var checkSeq = 0L
+    private var lastLiveSeen = 0L // zuletzt Karten im Livebild
 
     private val prefs by lazy { getSharedPreferences("bj_zaehler", Context.MODE_PRIVATE) }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startCamera() else statusText.text = "Kamera-Berechtigung fehlt"
+            if (granted) startCamera() else toast("Ohne Kamera-Berechtigung kann die App nicht zählen")
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -182,14 +176,15 @@ class MainActivity : AppCompatActivity() {
 
         previewView = findViewById(R.id.previewView)
         overlay = findViewById(R.id.overlay)
-        statusText = findViewById(R.id.statusText)
         runningText = findViewById(R.id.runningText)
         trueText = findViewById(R.id.trueText)
         decksText = findViewById(R.id.decksText)
         betText = findViewById(R.id.betText)
         edgeText = findViewById(R.id.edgeText)
         btnPause = findViewById(R.id.btnPause)
-        btnTorch = findViewById(R.id.btnTorch)
+        btnSetupDone = findViewById(R.id.btnSetupDone)
+        // Bildschirmbild lesbar machen (für die Bildschirm-Kontrolle)
+        previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         zoomBar = findViewById(R.id.zoomBar)
 
         loadState()
@@ -199,20 +194,16 @@ class MainActivity : AppCompatActivity() {
         analysisExecutor.execute {
             val d = CardDetector.load(applicationContext)
             detector = d
-            if (d == null) runOnUiThread { statusText.text = "KI-Kontrolle nicht verfügbar" }
         }
 
         findViewById<View>(R.id.countPanel).setOnClickListener { readAloud() }
         findViewById<MaterialButton>(R.id.btnSpeak).setOnClickListener { readAloud() }
         findViewById<MaterialButton>(R.id.btnUndo).setOnClickListener { undo() }
-        findViewById<MaterialButton>(R.id.btnAdd).setOnClickListener { pickRank("Karte eingeben", null) { r -> if (r != null) manualAdd(r) } }
+        findViewById<MaterialButton>(R.id.btnAdd).setOnClickListener { pickRank("Karte zählen", null) { r -> if (r != null) manualAdd(r) } }
         findViewById<MaterialButton>(R.id.btnShoe).setOnClickListener { confirmNewShoe() }
         findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener { showSettings() }
         btnPause.setOnClickListener { togglePause() }
-        btnTorch.setOnClickListener {
-            torchOn = !torchOn
-            camera?.cameraControl?.enableTorch(torchOn)
-        }
+        btnSetupDone.setOnClickListener { endSetup() }
         zoomBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 camera?.cameraControl?.setLinearZoom(progress / 100f)
@@ -324,12 +315,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 camera = cam
                 zoomBar.progress = 0
-                btnTorch.isEnabled = cam.cameraInfo.hasFlashUnit()
                 cam.cameraInfo.zoomState.observe(this) { zs -> zoomRatio = zs.zoomRatio }
-                statusText.text = "Bereit"
             } catch (e: Exception) {
                 Log.e(TAG, "Kamera konnte nicht starten", e)
-                statusText.text = "Kamera-Fehler: ${e.message}"
+                toast("Kamera-Fehler: ${e.message}")
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -484,63 +473,17 @@ class MainActivity : AppCompatActivity() {
         entryCards.values.retainAll { c -> tracker.all.contains(c) }
         kiWanted = tracker.all.any { !it.counted && !it.faceDown && !it.manual }
 
+        if (f.obs.isNotEmpty()) lastLiveSeen = now
         round = RoundBuilder.build(tracker.all, lay, f.view, counter.trueCount, now, max(LIVE_MS, tracker.frameInterval * 4))
-        // Passt der Tisch nicht zu den Karten (z. B. alles an einem Platz)? Einmal pro Runde an die Karten anpassen.
-        if (!layoutCustom && !autoFitDone && layoutLooksWrong(lay, now)) {
-            fitLayout(f.view, now)?.let { fit ->
-                layout = fit
-                autoFitDone = true
-                saveState()
-                round = RoundBuilder.build(tracker.all, fit, f.view, counter.trueCount, now, max(LIVE_MS, tracker.frameInterval * 4))
-            }
-        }
-        drawOverlay(f.view, layout ?: lay)
+        drawOverlay(f.view, lay)
         updateAdviceSpeech()
         autoFocus(f.obs, now)
-        updateStatus(f)
         if (changed) onCountChanged()
         announceProblems(now)
         maybeCheck(now)
     }
 
-    /** Dealer-Zone leer oder alle Spielerkarten an einem Platz, obwohl mehrere Plätze eingestellt sind. */
-    private fun layoutLooksWrong(lay: TableLayout, now: Long): Boolean {
-        val live = tracker.all.filter { now - it.lastSeen < LIVE_MS && it.counted && it.tablePos != null }
-        if (live.size < 3) return false
-        val zones = live.map { lay.zoneOf(it.tablePos!!) }
-        val players = zones.filter { it != TableLayout.DEALER }
-        val noDealer = zones.none { it == TableLayout.DEALER }
-        val oneSeat = seats > 1 && players.size >= 3 && players.distinct().size == 1
-        return noDealer || oneSeat
-    }
-
-    /** Tisch an die liegenden Karten anpassen (Dealer = vorderste Reihe in der Mitte). */
-    private fun fitLayout(v: TableView, now: Long): TableLayout? {
-        val live = tracker.all.filter { now - it.lastSeen < LIVE_MS && (it.counted || it.faceDown) && it.tablePos != null }
-        val lens = live.mapNotNull { c -> TableView.sides(v, c.quad)?.let { max(it.first, it.second) } }.sorted()
-        if (lens.isEmpty()) return null
-        return TableLayout.fitToCards(live.map { it.tablePos!! }, lens[lens.size / 2], seats, dealerFar)
-    }
-
-    private fun updateStatus(f: Frame) {
-        if (setupMode) {
-            statusText.text = "Tisch einrichten: Punkte ziehen (Dealer · Breite · Tiefe), fertig in ⚙"
-            return
-        }
-        val p = if (tilt.valid) tilt.pitchDeg else 50f
-        statusText.text = when {
-            tilt.valid && p < TableView.MIN_PITCH + 3f -> "Handy steiler nach unten richten"
-            tilt.valid && abs(tilt.rollDeg) > TableView.MAX_ROLL -> "Handy weniger zur Seite neigen"
-            layout?.let { layoutLooksWrong(it, SystemClock.elapsedRealtime()) } == true -> "Plätze passen nicht: ⚙ → Tisch einrichten"
-            f.small -> "Karten klein – näher oder zoomen"
-            else -> {
-                val n = tracker.all.count { it.counted && SystemClock.elapsedRealtime() - it.lastSeen < LIVE_MS }
-                val ki = if (kiOn && detector != null) " · KI" else ""
-                val chk = if (checkOn && SystemClock.elapsedRealtime() - checkInfoAt < 4000) " · $checkInfo" else ""
-                "$n Karten$ki$chk"
-            }
-        }
-    }
+    private fun toast(msg: String) = android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
 
     // =====================================================================
     // Overlay
@@ -549,7 +492,7 @@ class MainActivity : AppCompatActivity() {
     private fun drawOverlay(view: TableView, lay: TableLayout) {
         val now = SystemClock.elapsedRealtime()
         val marks = tracker.all
-            .filter { now - it.lastSeen < LIVE_MS && !(it.manual && it.countedRank == null) }
+            .filter { (now - it.lastSeen < LIVE_MS || it.manual) && !(it.manual && it.countedRank == null) }
             .map { c ->
                 val st = when {
                     c.counted -> 1
@@ -610,12 +553,18 @@ class MainActivity : AppCompatActivity() {
             val id = overlay.cardAt(ev.x, ev.y)
             val card = id?.let { i -> tracker.all.firstOrNull { it.id == i } }
             if (card != null) {
-                pickRank("Karte korrigieren", card.countedRank ?: card.leader().first?.let { card.displayRank(it) }) { r -> correctCard(card, r) }
+                pickRank("Welche Karte ist das?", card.countedRank ?: card.leader().first?.let { card.displayRank(it) }) { r -> correctCard(card, r) }
                 return true
             }
-            val hi = overlay.hintAt(ev.x, ev.y) ?: return true
-            val h = hints.getOrNull(hi) ?: return true
-            pickRank("Karte zählen?", h.rank) { r -> if (r != null) confirmHint(h, r) }
+            val hi = overlay.hintAt(ev.x, ev.y)
+            val h = hi?.let { hints.getOrNull(it) }
+            if (h != null) {
+                pickRank("Welche Karte liegt hier?", h.rank) { r -> if (r != null) confirmHint(h, r) }
+                return true
+            }
+            // Leere Stelle angetippt: hier liegt eine Karte, die nicht erkannt wurde
+            val p = overlay.viewToImage(ev.x, ev.y) ?: return true
+            pickRank("Welche Karte liegt hier?", null) { r -> if (r != null) placeManual(Pt(p.first, p.second), r) }
         }
         return true
     }
@@ -647,46 +596,65 @@ class MainActivity : AppCompatActivity() {
                     else -> lay.depth = abs(t.y - lay.center.y) / lay.radius
                 }
                 drawOverlay(v, lay)
-                if (ev.actionMasked == MotionEvent.ACTION_UP) {
-                    layoutCustom = true
-                    saveState()
-                }
+                if (ev.actionMasked == MotionEvent.ACTION_UP) saveState()
             }
         }
         return true
     }
 
-    /** Rang-Auswahl (2–10, Bild, Ass, "keine Karte"). */
+    /** Karte von Hand: grosse Knöpfe 2–9, 10/Bild, Ass – ein Tipp genügt. [current] = jetziger Wert (Korrektur). */
     private fun pickRank(title: String, current: Rank?, onPick: (Rank?) -> Unit) {
-        val grid = GridLayout(this).apply {
-            columnCount = 4
-            val pad = (8 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad, pad, 0)
-        }
-        var dialog: AlertDialog? = null
+        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val v = layoutInflater.inflate(R.layout.card_picker, null)
+        v.findViewById<TextView>(R.id.pickerTitle).text = if (current != null) "$title  (jetzt ${current.label})" else title
+        val grid = v.findViewById<GridLayout>(R.id.pickerGrid)
         val ranks = listOf(
-            Rank.TWO, Rank.THREE, Rank.FOUR, Rank.FIVE, Rank.SIX, Rank.SEVEN,
-            Rank.EIGHT, Rank.NINE, Rank.TEN, Rank.PICTURE, Rank.ACE,
+            Rank.TWO, Rank.THREE, Rank.FOUR, Rank.FIVE, Rank.SIX,
+            Rank.SEVEN, Rank.EIGHT, Rank.NINE, Rank.TEN, Rank.ACE,
         )
+        val h = (64 * resources.displayMetrics.density).toInt()
         for (r in ranks) {
             val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = r.label
-                textSize = 18f
+                text = if (r == Rank.TEN) "10/B" else r.label
+                textSize = if (r == Rank.TEN) 18f else 24f
+                contentDescription = if (r == Rank.TEN) "Zehn oder Bild" else r.spoken
+                insetTop = 0
+                insetBottom = 0
+                if (current?.valueClass == r.valueClass) {
+                    setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.accent))
+                    setTextColor(Color.BLACK)
+                }
                 setOnClickListener {
-                    dialog?.dismiss()
+                    sheet.dismiss()
                     onPick(r)
                 }
             }
             grid.addView(b, GridLayout.LayoutParams().apply {
                 width = 0
+                height = h
                 columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                setMargins(4, 4, 4, 4)
+                setMargins(5, 5, 5, 5)
             })
         }
-        val head = if (current != null) "$title (jetzt ${current.label})" else title
-        val b = MaterialAlertDialogBuilder(this).setTitle(head).setView(grid).setNegativeButton("Abbrechen", null)
-        if (current != null) b.setNeutralButton("Keine Karte") { _, _ -> onPick(null) }
-        dialog = b.show()
+        v.findViewById<MaterialButton>(R.id.pickerNone).apply {
+            visibility = if (current != null) View.VISIBLE else View.GONE
+            setOnClickListener {
+                sheet.dismiss()
+                onPick(null)
+            }
+        }
+        v.findViewById<MaterialButton>(R.id.pickerCancel).setOnClickListener { sheet.dismiss() }
+        sheet.setContentView(v)
+        sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        sheet.show()
+    }
+
+    /** Karte von Hand an eine Stelle im Bild legen (zählt sofort und gehört zum Platz dort). */
+    private fun placeManual(at: Pt, r: Rank) {
+        val now = SystemClock.elapsedRealtime()
+        val sizes = tracker.all.filter { !it.manual }.map { it.size }.sorted()
+        val size = if (sizes.isNotEmpty()) sizes[sizes.size / 2] else max(imgW, imgH) * 0.06f
+        confirmHint(Hint(at, r, size), r)
     }
 
     private fun confirmHint(h: Hint, r: Rank) {
@@ -814,7 +782,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onRoundCleared() {
-        autoFitDone = false
         spokenProblems.clear()
         hints = emptyList()
         spokenAdvice.clear()
@@ -856,7 +823,6 @@ class MainActivity : AppCompatActivity() {
         paused = !paused
         btnPause.text = if (paused) "▶" else "⏸"
         btnPause.contentDescription = if (paused) "Weiter" else "Pause"
-        statusText.text = if (paused) "Pause" else "Weiter"
         if (paused) overlay.clear()
     }
 
@@ -874,14 +840,22 @@ class MainActivity : AppCompatActivity() {
     private fun maybeCheck(now: Long) {
         if (!checkActive() || setupMode || checkBusy || imgW == 0) return
         val v = lastView ?: return
-        val live = tracker.all.filter { now - it.lastSeen < LIVE_MS }
-        if (live.isEmpty()) return
-        val trouble = live.any { !it.counted && !it.faceDown && !it.manual && now - it.firstSeen > 600 }
-        if (now - lastCheckAt < if (trouble) CHECK_FAST_MS else CHECK_SLOW_MS) return
+        val live = tracker.all.filter { now - it.lastSeen < LIVE_MS && !it.manual }
+        // Erkennt das Livebild nichts, liest die App laufend nur noch das Bildschirmbild
+        val searching = now - lastLiveSeen > SEARCH_AFTER_MS
+        val trouble = live.any { !it.counted && !it.faceDown && now - it.firstSeen > 400 }
+        val interval = when {
+            searching -> CHECK_SEARCH_MS
+            trouble -> CHECK_FAST_MS
+            else -> CHECK_SLOW_MS
+        }
+        if (now - lastCheckAt < interval) return
         lastCheckAt = now
         checkBusy = true
+        checkSeq++
         val boxes = live.map { it.quad.box() }
-        val cap = imageCapture
+        // abwechselnd: Bildschirmbild (schnell) und scharfes Foto (genauer)
+        val cap = if (checkSeq % 2 == 0L) imageCapture else null
         if (cap != null) {
             cap.takePicture(
                 analysisExecutor,
@@ -958,7 +932,15 @@ class MainActivity : AppCompatActivity() {
             if (kiOn && det != null) {
                 val xs = found.flatMap { listOf(it.quad.left, it.quad.right) } + liveBoxes.flatMap { listOf((it.left - bx) / ax, (it.right - bx) / ax) }
                 val ys = found.flatMap { listOf(it.quad.top, it.quad.bottom) } + liveBoxes.flatMap { listOf((it.top - by) / ax, (it.bottom - by) / ax) }
-                if (xs.isNotEmpty()) {
+                if (xs.isEmpty()) {
+                    // nichts gefunden: KI sucht im ganzen Bild nach Kartenecken
+                    pips = try {
+                        det.detect(up, 0, Tile(0, 0, w, h), min(1280, max(w, h)))
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "KI im Kontrollbild fehlgeschlagen", e)
+                        null
+                    }
+                } else {
                     val pad = cardLong
                     val x0 = (xs.min() - pad).toInt().coerceIn(0, w - 1)
                     val y0 = (ys.min() - pad).toInt().coerceIn(0, h - 1)
@@ -1096,134 +1078,120 @@ class MainActivity : AppCompatActivity() {
     // Einstellungen
     // =====================================================================
 
+    /** Einstellungen: grosse Knöpfe, jede Änderung gilt sofort. */
     private fun showSettings() {
-        val dp = resources.displayMetrics.density
-        val pad = (16 * dp).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-        }
-        fun label(t: String) = TextView(this).apply {
-            text = t
-            setPadding(0, (8 * dp).toInt(), 0, 0)
-        }
-        fun picker(min: Int, max: Int, v: Int, labels: Array<String>? = null) = NumberPicker(this).apply {
-            minValue = min
-            maxValue = max
-            if (labels != null) displayedValues = labels
-            value = v
-            wrapSelectorWheel = false
-        }
-        fun switch(t: String, on: Boolean) = MaterialSwitch(this).apply {
-            text = t
-            isChecked = on
-        }
+        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val v = layoutInflater.inflate(R.layout.settings_sheet, null)
+        fun group(id: Int) = v.findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(id)
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val colA = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val colB = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        colA.addView(label("Decks"))
-        val decks = picker(CardCounter.MIN_DECKS, CardCounter.MAX_DECKS, counter.decks)
-        colA.addView(decks)
-        colB.addView(label("Plätze"))
-        val seatPicker = picker(1, TableLayout.MAX_SEATS, seats)
-        colB.addView(seatPicker)
-        row.addView(colA, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(colB, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        box.addView(row)
-
-        val swFar = switch("Handy steht bei den Spielern (Dealer gegenüber)", dealerFar)
-        val swCount = switch("Score ansagen", speakCount)
-        val swAdvice = switch("Vorschläge ansagen", speakAdvice)
-        val swKi = switch("KI-Kontrolle (liest die Kartenecken mit)", kiOn)
-        val swCheck = switch("Bildschirm-Kontrolle (scharfes Kontrollbild)", checkOn)
-        box.addView(swFar)
-        box.addView(swCount)
-        box.addView(swAdvice)
-        box.addView(swKi)
-        box.addView(swCheck)
-
-        var fitRequested = false
-        val fitButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Tisch an liegende Karten anpassen"
-            setOnClickListener {
-                fitRequested = true
-                text = "✓ wird angepasst"
-                isEnabled = false
-            }
+        // Decks
+        val deckIds = mapOf(1 to R.id.deck1, 2 to R.id.deck2, 4 to R.id.deck4, 6 to R.id.deck6, 8 to R.id.deck8)
+        val decks = group(R.id.decksGroup)
+        decks.check(deckIds[deckIds.keys.minByOrNull { abs(it - counter.decks) } ?: 6]!!)
+        decks.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            counter.decks = deckIds.entries.first { it.value == id }.key
+            refreshCount()
+            saveState()
         }
-        box.addView(fitButton)
-
-        val lensPicker = if (lensOptions.size > 1) {
-            box.addView(label("Objektiv"))
-            picker(
-                0,
-                lensOptions.size - 1,
-                lensOptions.indexOfFirst { it.id == lensId }.takeIf { it >= 0 }
-                    ?: lensOptions.indexOfFirst { it.label.startsWith("Haupt") }.coerceAtLeast(0),
-                lensOptions.map { it.label }.toTypedArray(),
-            ).also { box.addView(it) }
-        } else {
-            null
-        }
-
-        fun apply() {
-            counter.decks = decks.value
-            speakCount = swCount.isChecked
-            speakAdvice = swAdvice.isChecked
-            kiOn = swKi.isChecked
-            checkOn = swCheck.isChecked
-            val newSeats = seatPicker.value
-            val newFar = swFar.isChecked
-            val v = lastView
-            if (newFar != dealerFar) {
-                dealerFar = newFar
-                seats = newSeats
-                layoutCustom = false
-                layout = if (v != null) TableLayout.defaultFor(v, imgW, imgH, seats, dealerFar) else null
-            } else if (newSeats != seats) {
-                seats = newSeats
-                layout?.seats = seats
-            }
-            val newLens = lensPicker?.let { lensOptions.getOrNull(it.value)?.id } ?: lensId
-            if (newLens != lensId) {
-                lensId = newLens
-                startCamera()
-            }
-            if (fitRequested && v != null) {
-                val fit = fitLayout(v, SystemClock.elapsedRealtime())
-                if (fit != null) {
-                    layout = fit
-                    layoutCustom = true
-                    android.widget.Toast.makeText(this, "Tisch angepasst", android.widget.Toast.LENGTH_SHORT).show()
-                } else {
-                    android.widget.Toast.makeText(this, "Zu wenig Karten: Dealer und mind. 2 Spielerkarten hinlegen", android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
+        // Plätze
+        val seatIds = listOf(R.id.seat1, R.id.seat2, R.id.seat3, R.id.seat4, R.id.seat5, R.id.seat6, R.id.seat7)
+        val seatGroup = group(R.id.seatsGroup)
+        seatGroup.check(seatIds[(seats - 1).coerceIn(0, 6)])
+        seatGroup.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            seats = seatIds.indexOf(id) + 1
+            layout?.seats = seats
             spokenAdvice.clear()
             saveState()
-            refreshCount()
+            redraw()
         }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Einstellungen")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("OK") { _, _ ->
-                apply()
-                setupMode = false
+        // Standort des Handys
+        val pos = group(R.id.posGroup)
+        pos.check(if (dealerFar) R.id.posPlayers else R.id.posDealer)
+        pos.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            val far = id == R.id.posPlayers
+            if (far != dealerFar) {
+                dealerFar = far
+                val lv = lastView
+                layout = if (lv != null) TableLayout.defaultFor(lv, imgW, imgH, seats, dealerFar) else null
+                saveState()
+                redraw()
             }
-            .setNeutralButton(if (setupMode) "Tisch fertig" else "Tisch einrichten") { _, _ ->
-                apply()
-                setupMode = !setupMode
-                if (setupMode) {
-                    val v = lastView
-                    if (layout == null && v != null) layout = TableLayout.defaultFor(v, imgW, imgH, seats, dealerFar)
-                    statusText.text = "Tisch einrichten"
+        }
+        // Plätze einrichten (von Hand)
+        v.findViewById<MaterialButton>(R.id.btnSetupSeats).setOnClickListener {
+            sheet.dismiss()
+            startSetup()
+        }
+        // Sprachansage
+        val speech = group(R.id.speechGroup)
+        speech.check(
+            when {
+                !speakCount && !speakAdvice -> R.id.speechOff
+                speakAdvice -> R.id.speechAll
+                else -> R.id.speechScore
+            },
+        )
+        speech.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            speakCount = id != R.id.speechOff
+            speakAdvice = id == R.id.speechAll
+            saveState()
+        }
+        // Objektiv (nur wenn es mehrere gibt)
+        val lensGroup = group(R.id.lensGroup)
+        if (lensOptions.size > 1) {
+            val current = lensOptions.indexOfFirst { it.id == lensId }.takeIf { it >= 0 }
+                ?: lensOptions.indexOfFirst { it.label.startsWith("Haupt") }.coerceAtLeast(0)
+            lensOptions.forEachIndexed { i, o ->
+                val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    id = View.generateViewId()
+                    text = o.label.substringBefore(" (")
+                    textSize = 14f
+                    tag = o.id
                 }
-                lastView?.let { v -> layout?.let { drawOverlay(v, it) } }
+                lensGroup.addView(b, LinearLayout.LayoutParams(0, (52 * resources.displayMetrics.density).toInt(), 1f))
+                if (i == current) lensGroup.check(b.id)
             }
-            .setNegativeButton("Abbrechen", null)
-            .show()
+            lensGroup.addOnButtonCheckedListener { g, id, checked ->
+                if (!checked) return@addOnButtonCheckedListener
+                val newId = g.findViewById<View>(id)?.tag as? String ?: return@addOnButtonCheckedListener
+                if (newId != lensId) {
+                    lensId = newId
+                    saveState()
+                    startCamera()
+                }
+            }
+        } else {
+            v.findViewById<View>(R.id.lensTitle).visibility = View.GONE
+            lensGroup.visibility = View.GONE
+        }
+        v.findViewById<MaterialButton>(R.id.btnCloseSettings).setOnClickListener { sheet.dismiss() }
+        sheet.setContentView(v)
+        sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        sheet.show()
+    }
+
+    /** Plätze von Hand einrichten: Punkte im Bild ziehen, dann "Fertig". */
+    private fun startSetup() {
+        val lv = lastView
+        if (layout == null && lv != null) layout = TableLayout.defaultFor(lv, imgW, imgH, seats, dealerFar)
+        setupMode = true
+        btnSetupDone.visibility = View.VISIBLE
+        redraw()
+    }
+
+    private fun endSetup() {
+        setupMode = false
+        btnSetupDone.visibility = View.GONE
+        saveState()
+        redraw()
+    }
+
+    private fun redraw() {
+        lastView?.let { v -> layout?.let { drawOverlay(v, it) } }
     }
 
     // =====================================================================
@@ -1241,7 +1209,6 @@ class MainActivity : AppCompatActivity() {
             .putBoolean(KEY_CHECK, checkOn)
             .putString(KEY_LENS, lensId)
             .putString(KEY_LAYOUT, layout?.serialize())
-            .putBoolean(KEY_LAYOUT_CUSTOM, layoutCustom)
             .apply()
     }
 
@@ -1254,7 +1221,6 @@ class MainActivity : AppCompatActivity() {
         kiOn = prefs.getBoolean(KEY_KI, true)
         checkOn = prefs.getBoolean(KEY_CHECK, true)
         lensId = prefs.getString(KEY_LENS, "") ?: ""
-        layoutCustom = prefs.getBoolean(KEY_LAYOUT_CUSTOM, false)
         layout = TableLayout.parse(prefs.getString(KEY_LAYOUT, null))?.also {
             it.seats = seats
             it.dealerFar = dealerFar
@@ -1275,12 +1241,13 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_ADVICE = "advice"
         private const val KEY_KI = "ki"
         private const val KEY_CHECK = "check"
-        private const val CHECK_FAST_MS = 1500L
-        private const val CHECK_SLOW_MS = 3000L
+        private const val CHECK_SEARCH_MS = 700L
+        private const val CHECK_FAST_MS = 800L
+        private const val CHECK_SLOW_MS = 1500L
+        private const val SEARCH_AFTER_MS = 1000L
         private const val HINT_MS = 6000L
         private const val MAX_CHECK_W = 3840
         private const val KEY_LENS = "lens"
         private const val KEY_LAYOUT = "layout4"
-        private const val KEY_LAYOUT_CUSTOM = "layout4_custom"
     }
 }

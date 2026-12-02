@@ -14,7 +14,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 - **Leicht überlappende Karten:** Liegen Karten versetzt übereinander wie im Casino, zerlegt die App die Fläche an den sichtbaren Kartenecken in einzelne Karten mit bekannter Grösse. Die Kanten legt sie auf die sichtbaren Ränder. Die zuletzt hingelegte Karte liegt oben und wird ganz gelesen. Bei der Karte darunter zählt nur der sichtbare Teil, gezählt wurde sie meist schon vorher.
 - **KI-Kontrolle:** Zusätzlich liest ein KI-Modell die Kartenecken. Beide Ergebnisse stimmen pro Karte ab. Weil die Ecken der ganzen Karte zugeordnet werden, zählt jede Karte genau einmal.
 - **Jede Karte nur einmal:** Eine Karte zählt erst, wenn sie mehrere Bilder lang sicher gelesen wurde. Eine kurz verdeckte (Hand darüber), leicht verschobene oder kurz verlorene Karte wird nicht doppelt gezählt (gleiche Stelle und gleicher Wert in derselben Runde ergeben dieselbe Karte).
-- **Bildschirm-Kontrolle:** Während die App das Livebild zählt, nimmt sie alle 1,5–3 Sekunden ein scharfes Kontrollbild desselben Ausschnitts auf (bis 4K). Kann das Gerät das nicht, liest sie das Bild, das auf dem Bildschirm zu sehen ist. Das Kontrollbild wird mit dem Gezählten verglichen:
+- **Bildschirm-Kontrolle:** Während die App das Livebild zählt, liest sie laufend auch das Bild auf dem Handy-Bildschirm. Abwechselnd dazu macht sie ein scharfes Foto desselben Ausschnitts (bis 4K). Normalerweise passiert das alle 1,5 Sekunden, bei ungelesenen Karten alle 0,8 Sekunden. **Erkennt das Livebild nichts, liest die App nur noch den Bildschirm**, alle 0,7 Sekunden. Findet sie dort keine Kartenumrisse, sucht die KI im ganzen Bild nach Kartenecken. Das Kontrollbild wird mit dem Gezählten verglichen:
   - Verpasste Karten holt die App nach (eine Karte, die nur im Kontrollbild lesbar ist, zählt nach der zweiten Sichtung).
   - Falsch gelesene Karten korrigiert sie, wenn zwei Kontrollbilder übereinstimmen.
   - Karten ohne sichtbaren Umriss (z. B. überlappend) erkennt sie an ihren zwei Ecken.
@@ -25,14 +25,14 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 - **Tisch wie im Casino:** Die Plätze liegen auf einem flachen Bogen vor dem Dealer (etwa halb so tief wie breit) und sind gleichmässig verteilt. Es gibt 1–7 Plätze. Jeder Platz bekommt einen eigenen Vorschlag: Ziehen, Stehen, Verdoppeln oder Splitten. Bei Ass des Dealers kommt dazu, ob sich eine Versicherung lohnt (TC ≥ +3). Abweichungen nach True Count (Illustrious 18) sind mit „TC“ markiert.
 - **Sprachansage:** Die App sagt nur den Stand und die Vorschläge an, z. B. „Score plus 3, real plus 1,5. Platz 2: Stehen.“
 - **Vorlesen zur Kontrolle (🔊 oder Zählstand antippen):** Die App liest alles vor, was auf dem Bildschirm steht. Dazu gehören die gelesenen Karten jedes Platzes, z. B. „Platz 1: König, Sechs, 16, Ziehen“.
-- **Korrektur:** Eine Karte im Bild antippen, dann den richtigen Rang wählen (oder „Keine Karte“). Mit ＋ trägst du eine verpasste Karte ein, mit ↶ nimmst du die letzte zurück.
+- **Karten selbst angeben:** Eine Stelle im Bild antippen, an der eine nicht erkannte Karte liegt. Dann den Wert antippen (2–9, 10/B, A). Die Karte zählt sofort und gehört zum Platz, an dem sie liegt (für den Vorschlag). Eine erkannte Karte antippen, um sie zu korrigieren oder als „Keine Karte“ zu streichen. Mit ＋ zählst du eine Karte ohne Ort, mit ↶ nimmst du die letzte zurück.
 
 ## So stellst du es auf
 1. **Handy hochkant** in einen Ständer, etwa 30–60 cm über der Tischkante, Kamera **schräg nach unten** auf den Tisch (mindestens etwa 30° steil).
 2. **Dunkles Tuch** (z. B. grüner Filz) als Unterlage. Auf hellen Tischen findet die App die weissen Karten nicht.
 3. Karten nebeneinander oder **leicht versetzt überlappend** legen (wie im Casino). Von jeder Karte sollte mindestens etwa ein Viertel mit einer Ecke sichtbar bleiben. Ganz verdeckte Karten erkennt die App nicht.
 4. In ⚙ die **Anzahl Plätze** wählen und angeben, wo das Handy steht (bei den Spielern oder beim Dealer).
-5. **Tisch einrichten:** Passen die Plätze nicht, passt die App den Tisch einmal pro Runde selbst an die liegenden Karten an (Dealer = vorderste Karten in der Mitte). Von Hand geht es unter ⚙ → „Tisch an liegende Karten anpassen“ oder „Tisch einrichten“. Dort gibt es drei Punkte zum Ziehen: **Dealer-Punkt**, **Breite** (Bogenende) und **Tiefe** (Bogenmitte, flacher oder runder).
+5. **Plätze einrichten (nur von Hand):** ⚙ → „Plätze auf dem Tisch einrichten“. Dann die drei gelben Punkte mit dem Finger ziehen: **Dealer**, **Breite** (Bogenende) und **Tiefe** (Bogenmitte, flacher oder runder). Zum Schluss „✓ Fertig“ tippen. Die App verschiebt die Plätze nie selbst.
 
 | Rahmen | Bedeutung |
 |---|---|
@@ -53,8 +53,7 @@ Ist der Tisch etwa 2,5 Sekunden leer, beginnt eine neue Runde. Die App sagt dann
 | ＋ | Karte von Hand eintragen |
 | ⏸ | Pause |
 | ⟲ | Neuer Shoe (nach dem Mischen) |
-| ⚙ | Decks, Plätze, Standort des Handys, Tisch einrichten, Ansagen, KI-Kontrolle, Bildschirm-Kontrolle, Objektiv |
-| 💡 | Licht |
+| ⚙ | Decks, Plätze, Standort des Handys, Plätze einrichten, Sprachansage, Kamera (jede Änderung gilt sofort) |
 
 ## Strategie-Regeln
 Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach Split ist erlaubt, Surrender gibt es nicht. Dazu kommen die Illustrious-18-Abweichungen, z. B. 16 gegen 10 stehen ab TC > 0 oder 12 gegen 3 stehen ab TC +2.
