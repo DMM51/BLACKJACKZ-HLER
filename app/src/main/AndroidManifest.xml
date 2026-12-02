@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Spracheingabe: Karten ansagen statt tippen -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- nötig, damit die App die Spracherkennung ab Android 11 findet -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

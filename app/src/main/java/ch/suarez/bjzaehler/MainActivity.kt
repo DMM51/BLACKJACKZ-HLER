@@ -1,6 +1,11 @@
 package ch.suarez.bjzaehler
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -8,6 +13,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -18,6 +24,9 @@ import ch.suarez.bjzaehler.core.Fmt
 import ch.suarez.bjzaehler.core.PlayGame
 import ch.suarez.bjzaehler.core.PlayGuide
 import ch.suarez.bjzaehler.core.Rank
+import ch.suarez.bjzaehler.core.Target
+import ch.suarez.bjzaehler.core.VoiceCmd
+import ch.suarez.bjzaehler.core.VoiceParser
 import ch.suarez.bjzaehler.core.Readout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
@@ -28,7 +37,7 @@ import kotlin.math.abs
  * Blackjack-Tisch zum Selbst-Eingeben (ohne Kamera): Platz antippen, Karte drücken – sie zählt sofort.
  * Jede Hand bekommt ihren Tipp, und die Anleitung in der Tischmitte sagt, was jetzt zu tun ist.
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), VoiceInput.Listener {
 
     private val prefs by lazy { getSharedPreferences("bj_zaehler", Context.MODE_PRIVATE) }
     private val game = PlayGame()
@@ -41,6 +50,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var edgeText: TextView
     private lateinit var btnSplit: MaterialButton
     private lateinit var btnNext: MaterialButton
+    private lateinit var btnVoice: MaterialButton
+    private lateinit var voiceText: TextView
+    private lateinit var voice: VoiceInput
+    private var voiceTint: ColorStateList? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideVoiceText = Runnable { showVoiceIdle() }
+
+    private val micPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startVoice() else toast("Ohne Mikrofon-Erlaubnis geht die Spracheingabe nicht")
+        }
 
     private var tipsOnly = true
     private var english = false
@@ -60,6 +80,11 @@ class MainActivity : AppCompatActivity() {
         edgeText = findViewById(R.id.edgeText)
         btnSplit = findViewById(R.id.btnSplit)
         btnNext = findViewById(R.id.btnNext)
+        btnVoice = findViewById(R.id.btnVoice)
+        voiceText = findViewById(R.id.voiceText)
+        voice = VoiceInput(this, this)
+        voiceTint = btnVoice.backgroundTintList
+        btnVoice.setOnClickListener { toggleVoice() }
 
         load()
         table.game = game
@@ -94,24 +119,144 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnShoe).setOnClickListener { confirmNewShoe() }
         findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener { showSettings() }
 
+        // kurz antippen: leerer Platz = spielt / frei, Platz mit Karten = auswählen
         table.onSelect = { t ->
-            game.select(t)
+            if (!t.isDealer && !game.hasCards(t.seat)) game.toggleSeat(t.seat) else game.select(t)
             changed()
         }
+        // lange drücken: Platz auswählen, auch wenn er noch leer ist
         table.onSeatLongPress = { s ->
-            if (game.toggleSeat(s)) {
-                changed()
-                toast(if (game.isActive(s)) "Platz ${s + 1} besetzt" else "Platz ${s + 1} frei")
-            } else {
-                toast("Auf Platz ${s + 1} liegen Karten")
-            }
+            game.select(Target(s))
+            changed()
         }
         changed(save = false)
     }
 
     override fun onPause() {
         super.onPause()
+        if (voice.running) voice.stop()
         save()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
+        if (voice.running) voice.stop()
+    }
+
+    // ------------------------------------------------------------------ Spracheingabe
+
+    private fun toggleVoice() {
+        if (voice.running) {
+            voice.stop()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startVoice()
+        } else {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun startVoice() {
+        if (voice.start()) {
+            showVoice("🎤 Sag die Karten: «sieben», «Bube», «Ass» …", 3500)
+            changed(save = false)
+        }
+    }
+
+    override fun onListening(on: Boolean) {
+        btnVoice.backgroundTintList = if (voice.running) {
+            ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent))
+        } else {
+            voiceTint
+        }
+        btnVoice.setTextColor(if (voice.running) android.graphics.Color.BLACK else ContextCompat.getColor(this, R.color.text))
+        if (!voice.running) {
+            voiceText.visibility = View.GONE
+            changed(save = false)
+        } else if (voiceText.visibility != View.VISIBLE) {
+            showVoiceIdle()
+        }
+    }
+
+    override fun onProblem(msg: String, fatal: Boolean) {
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        if (fatal) onListening(false)
+    }
+
+    /** Erkannter Satz: die erste Vermutung nehmen, aus der sich Befehle lesen lassen. */
+    override fun onHeard(alternatives: List<String>) {
+        val cmds = alternatives.asSequence().map { VoiceParser.parse(it) }.firstOrNull { it.isNotEmpty() }
+        if (cmds == null) {
+            showVoice("🎤 «${alternatives.first()}» ?", 1800)
+            return
+        }
+        val done = ArrayList<String>()
+        for (c in cmds) {
+            when (c) {
+                is VoiceCmd.Card -> {
+                    val t = game.target
+                    game.add(c.rank)
+                    done += "${if (c.rank == Rank.ACE) "A" else c.rank.points.toString()} → ${place(t)}"
+                }
+                VoiceCmd.Next -> {
+                    if (game.target.isDealer) done += "Dealer ist dran" else {
+                        game.next()
+                        done += "weiter → ${place(game.target)}"
+                    }
+                }
+                VoiceCmd.Done -> {
+                    if (game.dealerDone || game.allBusted || (game.target.isDealer && game.dealer.size >= 2)) {
+                        game.newRound()
+                        done += "Runde fertig"
+                    } else if (game.target.isDealer) {
+                        done += "Dealer braucht noch Karten"
+                    } else {
+                        game.next()
+                        done += "fertig → ${place(game.target)}"
+                    }
+                }
+                VoiceCmd.Split -> done += if (game.split()) "Split" else "Split geht hier nicht"
+                VoiceCmd.Undo -> if (game.undo()) done += "zurück"
+                VoiceCmd.Dealer -> {
+                    game.select(Target.Dealer)
+                    done += "Dealer"
+                }
+                is VoiceCmd.Seat -> if (c.n <= game.seats) {
+                    game.select(Target(c.n - 1))
+                    done += "Platz ${c.n}"
+                }
+            }
+        }
+        if (done.isNotEmpty()) {
+            showVoice("🎤 " + done.joinToString(" · "), 2500)
+            changed()
+        }
+    }
+
+    private fun place(t: Target): String = when {
+        t.isDealer -> "Dealer"
+        game.hands(t.seat).size > 1 -> "Platz ${t.seat + 1}.${t.hand + 1}"
+        else -> "Platz ${t.seat + 1}"
+    }
+
+    private fun showVoice(text: String, ms: Long) {
+        voiceText.text = text
+        voiceText.alpha = 1f
+        voiceText.visibility = View.VISIBLE
+        handler.removeCallbacks(hideVoiceText)
+        handler.postDelayed(hideVoiceText, ms)
+    }
+
+    private fun showVoiceIdle() {
+        if (!voice.running) {
+            voiceText.visibility = View.GONE
+            return
+        }
+        voiceText.text = "🎤 hört zu"
+        voiceText.alpha = 0.75f
+        voiceText.visibility = View.VISIBLE
     }
 
     private fun hideSystemBars() {
@@ -126,6 +271,8 @@ class MainActivity : AppCompatActivity() {
             insets
         }
     }
+
+    private fun voiceOn(): Boolean = ::voice.isInitialized && voice.running
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
@@ -151,6 +298,7 @@ class MainActivity : AppCompatActivity() {
         table.tipsOnly = tipsOnly
         table.english = english
         table.unitFr = unitFr
+        table.voice = voiceOn()
         table.contentDescription = describe()
         table.invalidate()
         if (save) save()
@@ -158,7 +306,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Text für den Screenreader: was auf dem Tisch liegt und was zu tun ist. */
     private fun describe(): String = buildString {
-        val gd = PlayGuide.of(game, english, unitFr)
+        val gd = PlayGuide.of(game, english, unitFr, voiceOn())
         append("Jetzt: ").append(gd.main).append(". ")
         gd.hint?.let { append(it).append(". ") }
         val t = game.target

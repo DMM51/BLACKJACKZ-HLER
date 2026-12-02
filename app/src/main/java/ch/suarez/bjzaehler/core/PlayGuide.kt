@@ -28,7 +28,25 @@ object PlayGuide {
     /** Ab diesem realen Score empfiehlt die App mehr als das Minimum. */
     const val RAISE_FROM = 3
 
-    fun of(g: PlayGame, en: Boolean = false, unitFr: Int = 0): Guide {
+    /**
+     * @param voice  Spracheingabe aktiv: Anweisungen nennen die Sprachbefehle ("sagen", «weiter», «fertig»)
+     */
+    fun of(g: PlayGame, en: Boolean = false, unitFr: Int = 0, voice: Boolean = false): Guide {
+        val gd = build(g, en, unitFr)
+        if (!voice) return gd
+        return gd.copy(main = spoken(gd.main), hint = gd.hint?.let { spoken(it) })
+    }
+
+    /** Anweisung für die Spracheingabe umschreiben. */
+    private fun spoken(s: String): String = s
+        .replace("⏭ neue Runde", "«fertig» = neue Runde")
+        .replace("dann ➜ zum nächsten Platz", "dann «weiter»")
+        .replace("➜ zum nächsten Platz", "«weiter»")
+        .replace("dann ➜", "dann «weiter»")
+        .replace("Split drücken", "«Split» sagen")
+        .replace("eingeben", "sagen")
+
+    private fun build(g: PlayGame, en: Boolean, unitFr: Int): Guide {
         val c = g.counter
         val tc = c.trueCount
         val units = c.betUnits

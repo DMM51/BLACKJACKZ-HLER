@@ -44,6 +44,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
     var tipsOnly = true
     var english = false
     var unitFr = 0 // Grundeinsatz in Franken (0 = in Einheiten)
+    var voice = false // Spracheingabe aktiv (Anleitung nennt die Sprachbefehle)
     var onSelect: ((Target) -> Unit)? = null
     var onSeatLongPress: ((Int) -> Unit)? = null
 
@@ -85,6 +86,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         letterSpacing = 0.12f
     }
     private val spotFill = fill(Color.argb(70, 0, 0, 0))
+    private val spotFillOn = fill(Color.argb(80, 230, 180, 80))
     private val spotLine = stroke(Color.argb(170, 240, 210, 140), 1.5f)
     private val spotOff = stroke(Color.argb(90, 240, 240, 240), 1.2f).apply {
         pathEffect = DashPathEffect(floatArrayOf(5f * d, 4f * d), 0f)
@@ -278,7 +280,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
     /** Anleitung in der Tischmitte: was der Spieler jetzt tun muss. Darunter (wenn Platz) die Hausregeln. */
     private fun drawGuide(canvas: Canvas, g: PlayGame) {
-        val guide = PlayGuide.of(g, english, unitFr)
+        val guide = PlayGuide.of(g, english, unitFr, voice)
         val top = dealerBottom + 6f * d
         // Unterkante: oberhalb der Karten der Plätze
         var bottom = Float.MAX_VALUE
@@ -498,7 +500,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         val m = hands.size
         val scale = handScale(m)
 
-        canvas.drawCircle(spot.x, spot.y, spotR, spotFill)
+        canvas.drawCircle(spot.x, spot.y, spotR, if (on) spotFillOn else spotFill)
         canvas.drawCircle(spot.x, spot.y, spotR, if (on) spotLine else spotOff)
         spotText.textSize = spotR * 1.05f
         spotText.alpha = if (on) 230 else 110
@@ -515,7 +517,8 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         val base = PointF(spot.x + dir.x * reach, spot.y + dir.y * reach)
         val sel = g.target
         for ((hi, hand) in hands.withIndex()) {
-            val off = (hi - (m - 1) / 2f) * cw * scale * 1.25f
+            // Hand 1 (zuerst gespielt) rechts, weitere nach links
+            val off = ((m - 1) / 2f - hi) * cw * scale * 1.25f
             val anchor = PointF(base.x + perp.x * off, base.y + perp.y * off)
             val isSel = !sel.isDealer && sel.seat == s && sel.hand == hi
             val n = hand.cards.size + if (isSel) 1 else 0

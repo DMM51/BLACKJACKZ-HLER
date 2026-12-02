@@ -18,19 +18,37 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
    4. **Jeder Platz spielt:** Ziehen, Stehen, Verdoppeln oder Splitten, mit Hand («Hart 16 gegen 10») und dem nächsten Schritt.
    5. **Dealer:** zweite Karte aufdecken, ziehen bis 17.
    6. **Abrechnen:** gewonnen (1 zu 1), Blackjack (3 zu 2), unentschieden oder verloren, und der Einsatz für die nächste Runde.
-3. Karten eingeben: einen Platz oder den Dealer antippen (gelber Rahmen), dann die Karte auf der Tastatur drücken (2–9, 10/B, A). Jede Karte zählt sofort.
+3. Karten eingeben: auf der Tastatur drücken (2–9, 10/B, A) **oder ansagen** (🎤). Die Karte geht an den gelb markierten Platz und zählt sofort.
+
+## Spracheingabe 🎤
+🎤 antippen (der Knopf wird gelb), dann einfach die Karten sagen: «sieben», «Bube», «Dame», «König», «Ass», «zehn». Mehrere hintereinander gehen auch («sieben acht zehn»). Die Karten gehen der Reihe nach an die spielenden Plätze, dann an den Dealer, dann die zweite Runde. Danach bleibt die Auswahl beim Spieler, bis er «weiter» sagt (oder 21 hat oder überkauft ist), zuletzt kommt der Dealer.
+
+| Sagen | Wirkung |
+|---|---|
+| Zahl oder Bild | Karte für den markierten Platz |
+| «weiter» / «stehen» | nächster Spieler |
+| «fertig» | Spieler fertig → nächster; ist der Dealer fertig → neue Runde |
+| «Split» | Paar teilen |
+| «zurück» | letzten Schritt zurücknehmen |
+| «Platz 3» / «Dealer» | Auswahl wechseln |
+
+Die App hört zu, bis 🎤 wieder angetippt wird. Solange sie zuhört, ist der Medienton stumm, sonst piept Android bei jedem Satz. Ohne Internet braucht sie das deutsche Offline-Sprachpaket (Google-Einstellungen → Spracheingabe).
+
+## Plätze
+- **Leeren Platz kurz antippen:** spielt mit (gold) oder frei (gestrichelt).
+- **Platz mit Karten antippen:** auswählen, um ihm eine Karte zu geben.
+- **Split:** Die rechte Hand bekommt zuerst ihre zweite Karte, dann die linke. Danach spielt der Spieler zuerst rechts, dann links.
 
 | Knopf | Funktion |
 |---|---|
 | Split | Paar in zwei Hände teilen |
 | ➜ | Weiter zum nächsten Platz (Spieler steht) |
+| 🎤 | Spracheingabe ein/aus |
 | 💰 | Einsatz-Tabelle (auch: Zählstand antippen) |
 | ↶ | Schritt zurück (Karte, Split oder ganze Runde) |
 | ⏭ | Neue Runde, der Zählstand bleibt |
 | ⟲ | Neuer Shoe nach dem Mischen (Zählstand 0) |
 | ⚙ | Decks, Plätze, Grundeinsatz, Tipps |
-
-Einen Platz **lange drücken** macht ihn frei oder besetzt.
 
 ## Tipps
 Unter jedem Platz steht der richtige Zug: **Ziehen, Stehen, Verdoppeln, Splitten**. Zeigt der Dealer ein Ass, kommt die **Versicherung** dazu. In ⚙:
@@ -56,6 +74,7 @@ Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach S
 ## Projektaufbau
 - `core/PlayGame.kt` – Tisch, Plätze, Hände, Austeil-Reihenfolge, Split, Rückgängig, Ergebnis
 - `core/PlayGuide.kt` – Anleitung: was der Spieler jetzt tun muss
+- `core/VoiceParser.kt`, `VoiceInput.kt` – Spracheingabe (Wörter → Karten und Befehle, Android-Spracherkennung)
 - `core/Strategy.kt` – Basic Strategy und Abweichungen
 - `core/CardCounter.kt` – Hi-Lo: Score, realer Score, Restdecks, Einsatz, Vorteil
 - `MainActivity.kt`, `PlayTableView.kt` – Bildschirm, Tisch, Tastatur, Einstellungen

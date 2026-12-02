@@ -44,6 +44,9 @@ data class HandTip(
  * Reihenfolge beim Austeilen wie im Casino: jeder Platz eine Karte, Dealer eine Karte,
  * jeder Platz die zweite Karte. Danach bleibt die Auswahl auf der Hand, bis sie 21 hat,
  * überkauft ist oder mit "Weiter" der nächste Platz drankommt.
+ *
+ * Nach einem Split liegt die rechte Hand (Index 0) vorne: zuerst bekommt die rechte Hand ihre
+ * zweite Karte, dann die linke, dann entscheidet der Spieler rechts und danach links.
  */
 class PlayGame(seats: Int = 3, decks: Int = 6) {
 
@@ -187,21 +190,26 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
     fun add(rank: Rank) {
         val before = fixTarget()
         val dealing = nextDealTarget() != null
+        val hadOne = !before.isDealer && table[before.seat][before.hand].cards.size == 1
         if (before.isDealer) dealer += rank else table[before.seat][before.hand].cards += rank
         val e = counter.addRank(rank, fromCamera = false)
         history += Step.Card(before, e.id, before)
-        target = afterAdd(before, dealing)
+        target = afterAdd(before, dealing, hadOne)
     }
 
-    /** Paar teilen: die zweite Karte wird eine eigene Hand. */
+    /**
+     * Paar teilen: die zweite (rechte) Karte wird eine eigene Hand und kommt zuerst dran.
+     * Die Auswahl springt auf die rechte Hand.
+     */
     fun split(): Boolean {
         if (!canSplit) return false
         val t = target
         val hs = table[t.seat]
         val second = hs[t.hand].cards.removeAt(1)
         hs[t.hand] = PlayHand(hs[t.hand].cards, split = true)
-        hs.add(t.hand + 1, PlayHand(mutableListOf(second), split = true))
+        hs.add(t.hand, PlayHand(mutableListOf(second), split = true))
         history += Step.Split(t.seat, t.hand, t)
+        target = Target(t.seat, t.hand)
         return true
     }
 
@@ -231,6 +239,8 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
         if (seat !in 0 until seats || hasCards(seat)) return false
         active[seat] = !active[seat]
         if (!active[seat] && target.seat == seat) target = firstTarget()
+        // beim Austeilen geht die nächste Karte an den richtigen Platz
+        nextDealTarget()?.let { target = it }
         return true
     }
 
@@ -243,7 +253,7 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
             }
             is Step.Split -> {
                 val hs = table[s.seat]
-                val moved = hs.removeAt(s.hand + 1).cards.firstOrNull()
+                val moved = hs.removeAt(s.hand).cards.firstOrNull()
                 val cards = hs[s.hand].cards
                 if (moved != null) cards.add(moved)
                 // war die Hand vorher schon eine geteilte Hand, bleibt sie es
@@ -308,7 +318,7 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
         return null
     }
 
-    private fun stillPlaying(seat: Int, h: PlayHand): Boolean {
+    private fun stillPlaying(h: PlayHand): Boolean {
         if (h.cards.isEmpty()) return false
         if (h.cards.size < 2) return true
         return Strategy.value(h.cards).total < 21
@@ -318,13 +328,24 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
     private fun nextToAct(after: Target?): Target {
         val seq = order().flatMap { s -> table[s].indices.map { Target(s, it) } }
         val start = if (after == null) 0 else seq.indexOf(after) + 1
-        return seq.drop(start.coerceAtLeast(0)).firstOrNull { stillPlaying(it.seat, table[it.seat][it.hand]) } ?: Target.Dealer
+        return seq.drop(start.coerceAtLeast(0)).firstOrNull { stillPlaying(table[it.seat][it.hand]) } ?: Target.Dealer
     }
 
-    private fun afterAdd(at: Target, dealing: Boolean): Target {
+    private fun afterAdd(at: Target, dealing: Boolean, hadOne: Boolean): Target {
         if (dealing) return nextDealTarget() ?: nextToAct(null)
         if (at.isDealer) return at
-        val h = table[at.seat][at.hand]
+        val hs = table[at.seat]
+        if (hs.size > 1) {
+            // geteilte Hände: erst bekommt jede ihre zweite Karte (rechts zuerst) …
+            val needs = hs.indexOfFirst { it.cards.size == 1 }
+            if (needs >= 0) return Target(at.seat, needs)
+            // … dann entscheidet der Spieler, wieder rechts beginnend
+            if (hadOne) {
+                val first = hs.indices.firstOrNull { stillPlaying(hs[it]) }
+                return if (first != null) Target(at.seat, first) else nextToAct(Target(at.seat, hs.lastIndex))
+            }
+        }
+        val h = hs[at.hand]
         return if (h.cards.size >= 2 && Strategy.value(h.cards).total >= 21) nextToAct(at) else at
     }
 

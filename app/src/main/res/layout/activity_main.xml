@@ -6,12 +6,34 @@
     android:background="@color/bg"
     android:orientation="vertical">
 
-    <ch.suarez.bjzaehler.PlayTableView
-        android:id="@+id/playTable"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:contentDescription="Blackjack-Tisch. Platz antippen zum Auswählen, lange drücken für frei oder besetzt." />
+        android:layout_weight="1">
+
+        <ch.suarez.bjzaehler.PlayTableView
+            android:id="@+id/playTable"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Blackjack-Tisch. Leeren Platz antippen: spielt oder frei. Platz mit Karten antippen: auswählen." />
+
+        <!-- Rückmeldung der Spracheingabe -->
+        <TextView
+            android:id="@+id/voiceText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="22dp"
+            android:layout_marginEnd="14dp"
+            android:background="@drawable/bg_voice"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="5dp"
+            android:accessibilityLiveRegion="polite"
+            android:textColor="@color/text"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -199,6 +221,12 @@
         <LinearLayout
             style="@style/BtnRow"
             android:layout_marginTop="2dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnVoice"
+                style="@style/BJButton"
+                android:contentDescription="Spracheingabe ein oder aus"
+                android:text="🎤" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBet"

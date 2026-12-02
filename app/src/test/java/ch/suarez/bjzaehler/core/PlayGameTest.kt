@@ -69,15 +69,20 @@ class PlayGameTest {
         assertTrue(g.canSplit)
         assertTrue(g.split())
         assertEquals(2, g.hands(0).size)
+        // rechte Hand (Index 0) bekommt zuerst die zweite Karte
         assertEquals(Target(0, 0), g.target)
-        g.add(Rank.THREE) // Hand 1: 8+3 = 11 → verdoppeln (nach Split erlaubt)
-        assertEquals(Move.DOUBLE, tipAt(g, 0, 0).advice!!.move)
+        g.add(Rank.THREE) // rechts: 8+3 = 11
+        assertEquals(Target(0, 1), g.target) // dann links
+        g.add(Rank.ACE) // links: 8+A = 19
+        assertEquals(Target(0, 0), g.target) // Entscheidung beginnt wieder rechts
+        assertEquals(Move.DOUBLE, tipAt(g, 0, 0).advice!!.move) // nach Split verdoppeln erlaubt
+        assertEquals(Move.STAND, tipAt(g, 0, 1).advice!!.move)
         g.next()
         assertEquals(Target(0, 1), g.target)
-        g.add(Rank.ACE) // Hand 2: 8+A = 19, kein Blackjack
-        assertEquals(Move.STAND, tipAt(g, 0, 1).advice!!.move)
+        g.next()
+        assertEquals(Target.Dealer, g.target)
         val rc = g.counter.runningCount
-        assertTrue(g.undo()) // Ass weg
+        assertTrue(g.undo()) // Weiter zählt nicht als Schritt → Ass weg
         assertEquals(rc + 1, g.counter.runningCount)
         assertTrue(g.undo()) // 3 weg
         assertTrue(g.undo()) // Split zurück
@@ -87,12 +92,27 @@ class PlayGameTest {
     }
 
     @Test
+    fun splitHandBustMovesLeft() {
+        val g = PlayGame(seats = 2)
+        listOf(Rank.EIGHT, Rank.TEN, Rank.SIX, Rank.EIGHT, Rank.NINE).forEach { g.add(it) }
+        g.split()
+        g.add(Rank.FIVE) // rechts 13
+        g.add(Rank.TEN) // links 18
+        assertEquals(Target(0, 0), g.target)
+        g.add(Rank.KING) // rechts 23 → überkauft → links
+        assertEquals(Target(0, 1), g.target)
+        g.next() // links steht → Platz 2
+        assertEquals(Target(1), g.target)
+    }
+
+    @Test
     fun splitTwentyOneIsNotBlackjack() {
         val g = PlayGame(seats = 1)
         listOf(Rank.ACE, Rank.NINE, Rank.ACE).forEach { g.add(it) }
         g.split()
         g.add(Rank.KING)
         assertEquals(Move.STAND, tipAt(g, 0, 0).advice!!.move)
+        assertEquals(Target(0, 1), g.target)
     }
 
     @Test
@@ -211,5 +231,46 @@ class PlayGuideTest {
         assertEquals("5 · DEALER", PlayGuide.of(g).step)
         assertEquals("1 Einheit", PlayGuide.betText(1, 0))
         assertEquals("3 × 10 Fr. = 30 Fr.", PlayGuide.betText(3, 10))
+    }
+}
+
+class VoiceParserTest {
+
+    private fun cards(s: String) = VoiceParser.parse(s).filterIsInstance<VoiceCmd.Card>().map { it.rank }
+
+    @Test
+    fun numbersAndWords() {
+        assertEquals(listOf(Rank.SEVEN), cards("sieben"))
+        assertEquals(listOf(Rank.SEVEN), cards("7"))
+        assertEquals(listOf(Rank.SEVEN, Rank.EIGHT, Rank.TEN), cards("Sieben acht zehn"))
+        assertEquals(listOf(Rank.SEVEN, Rank.EIGHT), cards("78"))
+        assertEquals(listOf(Rank.TEN, Rank.TWO), cards("10 2"))
+        assertEquals(listOf(Rank.TEN, Rank.TEN, Rank.TEN, Rank.ACE), cards("Bube, Dame, König, Ass"))
+        assertEquals(listOf(Rank.FIVE, Rank.TWO), cards("fünf zwo"))
+        assertEquals(listOf(Rank.ACE), cards("11"))
+        assertEquals(emptyList<Rank>(), cards("hallo"))
+    }
+
+    @Test
+    fun commands() {
+        assertEquals(listOf(VoiceCmd.Next), VoiceParser.parse("weiter"))
+        assertEquals(listOf(VoiceCmd.Next), VoiceParser.parse("Stehen"))
+        assertEquals(listOf(VoiceCmd.Done), VoiceParser.parse("fertig"))
+        assertEquals(listOf(VoiceCmd.Split), VoiceParser.parse("Split"))
+        assertEquals(listOf(VoiceCmd.Undo), VoiceParser.parse("zurück"))
+        assertEquals(listOf(VoiceCmd.Seat(3)), VoiceParser.parse("Platz drei"))
+        assertEquals(listOf(VoiceCmd.Seat(2), VoiceCmd.Card(Rank.NINE)), VoiceParser.parse("Platz 2 neun"))
+        assertEquals(listOf(VoiceCmd.Card(Rank.SIX), VoiceCmd.Next), VoiceParser.parse("6 weiter"))
+    }
+
+    @Test
+    fun voiceGuide() {
+        val g = PlayGame(seats = 1)
+        g.add(Rank.TEN)
+        val s = PlayGuide.of(g, voice = true)
+        assertTrue(s.main.contains("sagen"))
+        listOf(Rank.SIX, Rank.SIX).forEach { g.add(it) }
+        val t = PlayGuide.of(g, voice = true)
+        assertTrue(t.hint!!.contains("«weiter»"))
     }
 }
