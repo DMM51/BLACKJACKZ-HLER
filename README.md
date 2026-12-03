@@ -21,7 +21,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 3. Karten eingeben: auf der Tastatur drücken (2–9, 10/B, A) **oder ansagen** (🎤). Die Karte geht an den gelb markierten Platz und zählt sofort.
 
 ## Spracheingabe 🎤
-🎤 antippen (der Knopf wird gelb), dann einfach die Karten sagen: «sieben», «zehn», «Bube», «Dame», «König», «Ass». Mehrere hintereinander gehen auch («sieben acht zehn»). Die Karten gehen der Reihe nach an die spielenden Plätze, dann an den Dealer, dann die zweite Runde, wie beim Tippen. Alles andere (➜, Split, ⏭ …) bleibt per Knopf.
+🎤 antippen (der Knopf wird gelb), dann einfach die Karten sagen: «sieben», «zehn», «Bube», «Dame», «König», «Ass». Mehrere hintereinander gehen auch («sieben acht zehn»). Für das Ass geht «Ass» oder «eins». Macht die Erkennung aus «neun, zehn» ein «neunzehn» (19), zählt die App trotzdem richtig 9 und 10. Oben rechts steht kurz, was gehört und was gezählt wurde. Die Karten gehen der Reihe nach an die spielenden Plätze, dann an den Dealer, dann die zweite Runde, wie beim Tippen. Alles andere (➜, Split, ⏭ …) bleibt per Knopf.
 
 Die App hört zu, bis 🎤 wieder angetippt wird. Solange sie zuhört, ist der Medienton stumm, sonst piept Android bei jedem Satz. Sie nutzt die Spracherkennung des Handys und probiert selbst mehrere Wege durch (online, jeden installierten Erkennungsdienst, offline); der funktionierende wird gemerkt. Geht keiner, zeigt sie die Fehlercodes an.
 

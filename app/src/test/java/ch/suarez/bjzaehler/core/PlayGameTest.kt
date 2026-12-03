@@ -247,9 +247,26 @@ class VoiceParserTest {
         assertEquals(listOf(Rank.TEN, Rank.TWO), cards("10 2"))
         assertEquals(listOf(Rank.TEN, Rank.TEN, Rank.TEN, Rank.ACE), cards("Bube, Dame, König, Ass"))
         assertEquals(listOf(Rank.FIVE, Rank.TWO), cards("fünf zwo"))
-        assertEquals(listOf(Rank.ACE), cards("11"))
+        assertEquals(listOf(Rank.ACE, Rank.ACE), cards("11"))
+        assertEquals(listOf(Rank.ACE), cards("1"))
         // andere Wörter zählen nicht
         assertEquals(emptyList<Rank>(), cards("hallo weiter fertig"))
+    }
+
+    @Test
+    fun spokenSequenceAllForms() {
+        // so diktiert: 2, 3, 10, 4, 10, 10, 10, 9, 9, 7, 8, 7, 10, 9, 9, 9, 10, Ass, Ass, Ass, 10, 9
+        val want = listOf(
+            Rank.TWO, Rank.THREE, Rank.TEN, Rank.FOUR, Rank.TEN, Rank.TEN, Rank.TEN, Rank.NINE, Rank.NINE,
+            Rank.SEVEN, Rank.EIGHT, Rank.SEVEN, Rank.TEN, Rank.NINE, Rank.NINE, Rank.NINE, Rank.TEN,
+            Rank.ACE, Rank.ACE, Rank.ACE, Rank.TEN, Rank.NINE,
+        )
+        assertEquals(want, cards("2, 3, 10, 4, 10, 10, 10, 9. 9, 7, 8, 7, 10, 9, 9. 9. 10. 1. Ass. 1, 10, 9."))
+        // schnell gesprochen: "drei zehn" → 13, "neun zehn" → 19
+        assertEquals(want, cards("2 13 14 10 10 9 9 7 8 17 9 9 19 1 Ass 1 10 9"))
+        assertEquals(want, cards("zwei dreizehn vierzehn zehn zehn neun neun sieben acht siebzehn neun neun neunzehn eins Ass eins zehn neun"))
+        // alles in einer Zahl
+        assertEquals(want, cards("21314101099781799191 Ass 1109"))
     }
 
     @Test

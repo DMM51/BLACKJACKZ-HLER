@@ -1,8 +1,11 @@
 package ch.suarez.bjzaehler.core
 
 /**
- * Wandelt erkannte Sprache in Karten um: "sieben", "7", "Bube", "Dame", "König", "Ass",
+ * Wandelt erkannte Sprache in Karten um: "sieben", "7", "Bube", "Dame", "König", "Ass", "1",
  * auch mehrere hintereinander ("sieben acht zehn" oder "78"). Andere Wörter werden ignoriert.
+ *
+ * Schnell gesprochen schreibt die Spracherkennung "neun, zehn" oft als "neunzehn" bzw. "19".
+ * Solche Zehner (13–19) werden wieder in zwei Karten zerlegt: 19 = 9 und 10.
  */
 object VoiceParser {
 
@@ -20,7 +23,20 @@ object VoiceParser {
         "dame" to Rank.TEN, "queen" to Rank.TEN,
         "koenig" to Rank.TEN, "konig" to Rank.TEN, "king" to Rank.TEN,
         "bild" to Rank.TEN,
-        "ass" to Rank.ACE, "as" to Rank.ACE, "ace" to Rank.ACE, "eins" to Rank.ACE, "elf" to Rank.ACE,
+        "ass" to Rank.ACE, "as" to Rank.ACE, "asse" to Rank.ACE, "ace" to Rank.ACE,
+        "eins" to Rank.ACE, "ains" to Rank.ACE, "elf" to Rank.ACE,
+        // ähnlich klingend / Mundart
+        "fier" to Rank.FOUR, "fuer" to Rank.FOUR, "zen" to Rank.TEN, "neu" to Rank.NINE,
+        "zweier" to Rank.TWO, "dreier" to Rank.THREE, "vierer" to Rank.FOUR, "fuenfer" to Rank.FIVE,
+        "sechser" to Rank.SIX, "siebner" to Rank.SEVEN, "siebener" to Rank.SEVEN, "achter" to Rank.EIGHT,
+        "neuner" to Rank.NINE, "zehner" to Rank.TEN,
+    )
+
+    /** "dreizehn" … "neunzehn" = zwei Karten (3 und 10 … 9 und 10). */
+    private val teens = mapOf(
+        "dreizehn" to Rank.THREE, "vierzehn" to Rank.FOUR, "fuenfzehn" to Rank.FIVE, "funfzehn" to Rank.FIVE,
+        "sechzehn" to Rank.SIX, "sechszehn" to Rank.SIX, "siebzehn" to Rank.SEVEN, "siebenzehn" to Rank.SEVEN,
+        "achtzehn" to Rank.EIGHT, "neunzehn" to Rank.NINE,
     )
 
     fun normalize(text: String): List<String> {
@@ -32,23 +48,36 @@ object VoiceParser {
         return s.split(' ').filter { it.isNotBlank() }
     }
 
-    /** Ziffernfolge in Karten: "10" = Zehn, "11"/"1" = Ass, sonst einzelne Ziffern ("78" → 7, 8). */
+    /**
+     * Ziffernfolge in Karten, von links: "10" = Zehn, "13"–"19" = Karte und Zehn
+     * (so schreibt die Erkennung "neun zehn"), sonst "1" = Ass und einzelne Ziffern ("78" → 7, 8).
+     */
     private fun digits(tok: String): List<Rank> {
-        if (tok == "10") return listOf(Rank.TEN)
-        if (tok == "11" || tok == "1") return listOf(Rank.ACE)
         val out = ArrayList<Rank>()
         var i = 0
         while (i < tok.length) {
-            if (tok.startsWith("10", i)) {
-                out += Rank.TEN
-                i += 2
-                continue
+            val d = tok[i] - '0'
+            val next = if (i + 1 < tok.length) tok[i + 1] - '0' else -1
+            when {
+                d == 1 && next == 0 -> {
+                    out += Rank.TEN
+                    i += 2
+                }
+                d == 1 && next in 3..9 -> {
+                    out += Rank.ofPips(next)!!
+                    out += Rank.TEN
+                    i += 2
+                }
+                d == 1 -> {
+                    out += Rank.ACE
+                    i++
+                }
+                d in 2..9 -> {
+                    out += Rank.ofPips(d)!!
+                    i++
+                }
+                else -> i++
             }
-            when (val d = tok[i] - '0') {
-                1 -> out += Rank.ACE
-                in 2..9 -> out += Rank.ofPips(d)!!
-            }
-            i++
         }
         return out
     }
@@ -57,7 +86,14 @@ object VoiceParser {
     fun parse(text: String): List<Rank> {
         val out = ArrayList<Rank>()
         for (t in normalize(text)) {
-            if (t.all { it.isDigit() }) out += digits(t) else cards[t]?.let { out += it }
+            when {
+                t.all { it.isDigit() } -> out += digits(t)
+                t in teens -> {
+                    out += teens.getValue(t)
+                    out += Rank.TEN
+                }
+                else -> cards[t]?.let { out += it }
+            }
         }
         return out
     }

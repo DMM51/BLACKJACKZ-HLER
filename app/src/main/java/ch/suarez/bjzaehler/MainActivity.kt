@@ -195,18 +195,19 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
 
     /** Erkannter Satz: nur Karten zählen (die erste Vermutung, in der Karten vorkommen). */
     override fun onHeard(alternatives: List<String>) {
-        val ranks = alternatives.asSequence().map { VoiceParser.parse(it) }.firstOrNull { it.isNotEmpty() }
-        if (ranks == null) {
+        val heard = alternatives.firstOrNull { VoiceParser.parse(it).isNotEmpty() }
+        if (heard == null) {
             showVoice("🎤 «${alternatives.first()}» ?", 1800)
             return
         }
         val done = ArrayList<String>()
-        for (r in ranks) {
+        for (r in VoiceParser.parse(heard)) {
             val t = game.target
             game.add(r)
             done += "${if (r == Rank.ACE) "A" else r.points.toString()} → ${place(t)}"
         }
-        showVoice("🎤 " + done.joinToString(" · "), 2500)
+        // oben: was die Erkennung gehört hat, darunter: was gezählt wurde
+        showVoice("🎤 «${heard.take(40)}»\n" + done.joinToString(" · "), 3000)
         changed()
     }
 
