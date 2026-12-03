@@ -23,7 +23,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 ## Spracheingabe 🎤
 🎤 antippen (der Knopf wird gelb), dann einfach die Karten sagen: «sieben», «zehn», «Bube», «Dame», «König», «Ass». Mehrere hintereinander gehen auch («sieben acht zehn»). Die Karten gehen der Reihe nach an die spielenden Plätze, dann an den Dealer, dann die zweite Runde, wie beim Tippen. Alles andere (➜, Split, ⏭ …) bleibt per Knopf.
 
-Die App hört zu, bis 🎤 wieder angetippt wird. Solange sie zuhört, ist der Medienton stumm, sonst piept Android bei jedem Satz. Ohne Internet braucht sie das deutsche Offline-Sprachpaket (Google-Einstellungen → Spracheingabe).
+Die App hört zu, bis 🎤 wieder angetippt wird. Solange sie zuhört, ist der Medienton stumm, sonst piept Android bei jedem Satz. Sie nutzt die Spracherkennung des Handys und probiert selbst mehrere Wege durch (online, jeden installierten Erkennungsdienst, offline); der funktionierende wird gemerkt. Geht keiner, zeigt sie die Fehlercodes an.
 
 ## Plätze
 - **Leeren Platz kurz antippen:** spielt mit (gold) oder frei (gestrichelt).

@@ -158,7 +158,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
     }
 
     private fun startVoice() {
-        if (voice.start()) {
+        if (voice.start() && voice.running) {
             showVoice("🎤 Sag die Karten: «sieben», «Bube», «Ass» …", 3500)
             changed(save = false)
         }
@@ -180,8 +180,17 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
     }
 
     override fun onProblem(msg: String, fatal: Boolean) {
-        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-        if (fatal) onListening(false)
+        if (fatal) {
+            onListening(false)
+            if (isFinishing) return
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Spracheingabe")
+                .setMessage(msg)
+                .setPositiveButton("OK", null)
+                .show()
+        } else {
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Erkannter Satz: nur Karten zählen (die erste Vermutung, in der Karten vorkommen). */
