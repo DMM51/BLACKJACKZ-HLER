@@ -63,6 +63,18 @@ class CardCounter(decks: Int = 6) {
     /** Eintrag entfernen (z. B. "war keine Karte"). */
     fun remove(id: Long): Boolean = entries.removeAll { it.id == id }
 
+    fun entry(id: Long): CountEntry? = entries.firstOrNull { it.id == id }
+
+    /** Entfernten Eintrag (mit derselben ID) wieder aufnehmen – für Rückgängig. */
+    fun reinsert(e: CountEntry) {
+        if (entries.none { it.id == e.id }) entries += e
+        if (e.id >= nextId) nextId = e.id + 1
+    }
+
+    /** Jüngster Eintrag mit diesem Wert, dessen ID nicht in [exclude] ist (für alte Spielstände ohne IDs). */
+    fun lastId(label: String, exclude: Set<Long> = emptySet()): Long? =
+        entries.lastOrNull { it.label == label && it.id !in exclude }?.id
+
     fun last(): CountEntry? = entries.lastOrNull()
 
     fun resetShoe() {
@@ -75,7 +87,7 @@ class CardCounter(decks: Int = 6) {
     fun serialize(): String = buildString {
         append(decks)
         append('|')
-        entries.joinTo(this, ";") { "${it.label},${it.value},${if (it.fromCamera) 1 else 0}" }
+        entries.joinTo(this, ";") { "${it.label},${it.value},${if (it.fromCamera) 1 else 0},${it.id}" }
     }
 
     fun restore(data: String?) {
@@ -86,9 +98,15 @@ class CardCounter(decks: Int = 6) {
         if (parts.size < 2 || parts[1].isBlank()) return
         for (item in parts[1].split(';')) {
             val f = item.split(',')
-            if (f.size != 3) continue
+            if (f.size < 3) continue
             val v = f[1].toIntOrNull() ?: continue
-            add(f[0], v, f[2] == "1")
+            val id = f.getOrNull(3)?.toLongOrNull()
+            if (id != null && entries.none { it.id == id }) {
+                entries += CountEntry(id, f[0], v, f[2] == "1")
+                if (id >= nextId) nextId = id + 1
+            } else {
+                add(f[0], v, f[2] == "1")
+            }
         }
     }
 

@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Korrigieren: Karten eines einzelnen Platzes (oder des Dealers) ändern, löschen, dazugeben -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="16dp">
+
+        <TextView
+            android:id="@+id/editTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/editHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="8dp"
+            android:textColor="@color/muted"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:id="@+id/editHands"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_panel"
+            android:orientation="vertical"
+            android:padding="8dp" />
+
+        <LinearLayout
+            style="@style/BtnRow"
+            android:layout_marginTop="10dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e2"
+                style="@style/BJKey"
+                android:contentDescription="Zwei"
+                android:text="2" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e3"
+                style="@style/BJKey"
+                android:contentDescription="Drei"
+                android:text="3" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e4"
+                style="@style/BJKey"
+                android:contentDescription="Vier"
+                android:text="4" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e5"
+                style="@style/BJKey"
+                android:contentDescription="Fünf"
+                android:text="5" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e6"
+                style="@style/BJKey"
+                android:contentDescription="Sechs"
+                android:text="6" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/BtnRow">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e7"
+                style="@style/BJKey"
+                android:contentDescription="Sieben"
+                android:text="7" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e8"
+                style="@style/BJKey"
+                android:contentDescription="Acht"
+                android:text="8" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e9"
+                style="@style/BJKey"
+                android:contentDescription="Neun"
+                android:text="9" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/e10"
+                style="@style/BJKey"
+                android:contentDescription="Zehn oder Bild"
+                android:text="10/B" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/eA"
+                style="@style/BJKey"
+                android:contentDescription="Ass"
+                android:text="A" />
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/BtnRow"
+            android:layout_marginTop="6dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnEditDelete"
+                style="@style/BJAction"
+                android:text="🗑 Löschen" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnEditPlay"
+                style="@style/BJAction"
+                android:text="Hier weiter" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnEditDone"
+                style="@style/BJAction"
+                android:text="Fertig" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

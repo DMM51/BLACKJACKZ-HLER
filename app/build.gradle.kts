@@ -11,8 +11,8 @@ android {
         applicationId = "ch.suarez.bjzaehler"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "4.4"
+        versionCode = 22
+        versionName = "4.5"
     }
 
     // Fester Debug-Schlüssel, damit neue Versionen über die alte installiert werden können

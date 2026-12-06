@@ -177,6 +177,86 @@ class PlayGameTest {
     }
 }
 
+class CorrectionTest {
+
+    private fun deal(): PlayGame {
+        val g = PlayGame(seats = 3)
+        // P1 10, P2 5, P3 9, Dealer 6, P1 6, P2 5, P3 2
+        listOf(Rank.TEN, Rank.FIVE, Rank.NINE, Rank.SIX, Rank.SIX, Rank.FIVE, Rank.TWO).forEach { g.add(it) }
+        return g
+    }
+
+    @Test
+    fun replaceOnlyThatSeat() {
+        val g = deal()
+        val rc = g.counter.runningCount // −1 +1 0 +1 +1 +1 +1 = +4
+        assertEquals(4, rc)
+        val t = g.target
+        // Platz 2, erste Karte war eine 10 statt 5
+        assertTrue(g.replaceCard(Target(1), 0, Rank.TEN))
+        assertEquals(listOf(Rank.TEN, Rank.FIVE), g.hands(1)[0].cards)
+        assertEquals(2, g.counter.runningCount) // +1 → −1
+        assertEquals(7, g.counter.cardsSeen) // keine Karte dazu
+        assertEquals(t, g.target) // Auswahl springt nicht
+        // andere Plätze unverändert
+        assertEquals(listOf(Rank.TEN, Rank.SIX), g.hands(0)[0].cards)
+        assertEquals(listOf(Rank.NINE, Rank.TWO), g.hands(2)[0].cards)
+        assertTrue(g.undo())
+        assertEquals(listOf(Rank.FIVE, Rank.FIVE), g.hands(1)[0].cards)
+        assertEquals(4, g.counter.runningCount)
+    }
+
+    @Test
+    fun removeAndAddWithoutJumping() {
+        val g = deal()
+        val t = g.target
+        assertTrue(g.removeCard(Target(2), 1)) // P3: die 2 war zu viel
+        assertEquals(listOf(Rank.NINE), g.hands(2)[0].cards)
+        assertEquals(3, g.counter.runningCount)
+        assertEquals(6, g.counter.cardsSeen)
+        assertTrue(g.addCardTo(Target(2), Rank.ACE)) // richtig war ein Ass
+        assertEquals(listOf(Rank.NINE, Rank.ACE), g.hands(2)[0].cards)
+        assertEquals(2, g.counter.runningCount)
+        assertEquals(t, g.target)
+        // Dealer korrigieren
+        assertTrue(g.replaceCard(Target.Dealer, 0, Rank.ACE))
+        assertEquals(listOf(Rank.ACE), g.dealer)
+        assertEquals(0, g.counter.runningCount) // 6 (+1) → Ass (−1)
+        // alles zurück
+        assertTrue(g.undo())
+        assertTrue(g.undo())
+        assertTrue(g.undo())
+        assertEquals(listOf(Rank.NINE, Rank.TWO), g.hands(2)[0].cards)
+        assertEquals(4, g.counter.runningCount)
+        assertEquals(7, g.counter.cardsSeen)
+    }
+
+    @Test
+    fun correctionsSurviveSaving() {
+        val g = deal()
+        val h = PlayGame()
+        h.counter.restore(g.counter.serialize())
+        h.restore(g.serialize())
+        assertTrue(h.replaceCard(Target(0), 1, Rank.TWO)) // 6 → 2: Zählstand gleich (+1)
+        assertEquals(4, h.counter.runningCount)
+        assertTrue(h.replaceCard(Target(0), 1, Rank.KING)) // 2 → K: +1 → −1
+        assertEquals(2, h.counter.runningCount)
+        assertEquals(7, h.counter.cardsSeen)
+    }
+
+    @Test
+    fun oldSaveWithoutIds() {
+        // Spielstand aus älterer Version (ohne IDs)
+        val g = PlayGame()
+        g.counter.restore("6|10,-1,0;5,1,0;9,0,0;6,1,0;6,1,0;5,1,0;2,1,0")
+        g.restore("v1|3|1111111|6|10,6;5,5;9,2;;;;|0,0")
+        assertEquals(4, g.counter.runningCount)
+        assertTrue(g.replaceCard(Target(2), 1, Rank.TEN)) // 2 → 10
+        assertEquals(2, g.counter.runningCount)
+        assertEquals(7, g.counter.cardsSeen)
+    }
+}
+
 class PlayGuideTest {
 
     @Test

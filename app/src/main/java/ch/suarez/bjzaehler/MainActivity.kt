@@ -118,9 +118,13 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         findViewById<MaterialButton>(R.id.btnShoe).setOnClickListener { confirmNewShoe() }
         findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener { showSettings() }
 
-        // kurz antippen: leerer Platz = spielt / frei, Platz mit Karten = auswählen
+        // kurz antippen: leerer Platz = spielt / frei, Platz mit Karten = nur diesen Platz korrigieren
         table.onSelect = { t ->
-            if (!t.isDealer && !game.hasCards(t.seat)) game.toggleSeat(t.seat) else game.select(t)
+            when {
+                t.isDealer -> if (game.dealer.isNotEmpty()) showEdit(null) else game.select(t)
+                game.hasCards(t.seat) -> showEdit(t.seat)
+                else -> game.toggleSeat(t.seat)
+            }
             changed()
         }
         // lange drücken: Platz auswählen, auch wenn er noch leer ist
@@ -193,11 +197,148 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         }
     }
 
+    // ------------------------------------------------------------------ Korrigieren
+
+    /** Ist das Korrigieren-Fenster offen, gehen Karten (getippt oder gesagt) dorthin. */
+    private var editSink: ((Rank) -> Unit)? = null
+
+    private fun cardLabel(r: Rank) = if (r == Rank.ACE) "A" else r.points.toString()
+
+    /**
+     * Karten nur dieses Platzes (oder des Dealers, [seat] = null) ändern, löschen oder dazugeben.
+     * Die Reihenfolge und die anderen Plätze bleiben unberührt.
+     */
+    private fun showEdit(seat: Int?) {
+        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val v = layoutInflater.inflate(R.layout.edit_sheet, null)
+        val title = v.findViewById<TextView>(R.id.editTitle)
+        val hint = v.findViewById<TextView>(R.id.editHint)
+        val box = v.findViewById<LinearLayout>(R.id.editHands)
+        val btnDel = v.findViewById<MaterialButton>(R.id.btnEditDelete)
+        val accent = ContextCompat.getColor(this, R.color.accent)
+
+        fun targetOf(h: Int) = if (seat == null) Target.Dealer else Target(seat, h)
+        fun handCount() = if (seat == null) 1 else game.hands(seat).size
+
+        // Auswahl: Hand und Karte (-1 = neue Karte dazu); zuerst die letzte Karte
+        var selHand = if (seat != null && !game.target.isDealer && game.target.seat == seat) game.target.hand.coerceIn(0, handCount() - 1) else 0
+        var selIndex = game.cardsOf(targetOf(selHand)).lastIndex
+
+        lateinit var render: () -> Unit
+        fun cardButton(parent: LinearLayout, text: String, selected: Boolean, onClick: () -> Unit): MaterialButton =
+            (layoutInflater.inflate(R.layout.edit_card, parent, false) as MaterialButton).apply {
+                this.text = text
+                if (selected) {
+                    strokeColor = ColorStateList.valueOf(accent)
+                    strokeWidth = dp(3)
+                    backgroundTintList = ColorStateList.valueOf(android.graphics.Color.argb(70, 230, 180, 80))
+                }
+                contentDescription = if (text == "+") "Karte dazu" else "Karte $text${if (selected) ", ausgewählt" else ""}"
+                setOnClickListener { onClick() }
+            }
+
+        render = {
+            box.removeAllViews()
+            title.text = if (seat == null) "Dealer korrigieren" else "Platz ${seat + 1} korrigieren"
+            val n = handCount()
+            if (selHand >= n) {
+                selHand = n - 1
+                selIndex = -1
+            }
+            for (h in 0 until n) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                }
+                if (n > 1) {
+                    row.addView(
+                        TextView(this).apply {
+                            text = "Hand ${h + 1}"
+                            textSize = 14f
+                            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                            setPadding(0, 0, dp(8), 0)
+                        },
+                    )
+                }
+                val cards = game.cardsOf(targetOf(h))
+                for ((i, r) in cards.withIndex()) {
+                    row.addView(
+                        cardButton(row, cardLabel(r), selHand == h && selIndex == i) {
+                            selHand = h
+                            selIndex = i
+                            render()
+                        },
+                    )
+                }
+                row.addView(
+                    cardButton(row, "+", selHand == h && selIndex == -1) {
+                        selHand = h
+                        selIndex = -1
+                        render()
+                    },
+                )
+                box.addView(android.widget.HorizontalScrollView(this).apply { addView(row) })
+            }
+            btnDel.isEnabled = selIndex >= 0
+            hint.text = if (selIndex >= 0) {
+                "Ausgewählte Karte: richtigen Wert drücken oder löschen"
+            } else {
+                "Wert drücken: Karte kommt dazu"
+            }
+        }
+
+        fun applyRank(r: Rank) {
+            val t = targetOf(selHand)
+            if (selIndex >= 0) game.replaceCard(t, selIndex, r) else game.addCardTo(t, r)
+            changed()
+            render()
+        }
+
+        val keys = mapOf(
+            R.id.e2 to Rank.TWO, R.id.e3 to Rank.THREE, R.id.e4 to Rank.FOUR, R.id.e5 to Rank.FIVE,
+            R.id.e6 to Rank.SIX, R.id.e7 to Rank.SEVEN, R.id.e8 to Rank.EIGHT, R.id.e9 to Rank.NINE,
+            R.id.e10 to Rank.TEN, R.id.eA to Rank.ACE,
+        )
+        for ((id, r) in keys) {
+            v.findViewById<MaterialButton>(id).setOnClickListener { b ->
+                b.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                applyRank(r)
+            }
+        }
+        btnDel.setOnClickListener {
+            if (selIndex >= 0 && game.removeCard(targetOf(selHand), selIndex)) {
+                selIndex -= 1 // vorherige Karte auswählen (oder "+")
+                changed()
+                render()
+            }
+        }
+        v.findViewById<MaterialButton>(R.id.btnEditPlay).setOnClickListener {
+            game.select(targetOf(selHand))
+            changed()
+            sheet.dismiss()
+        }
+        v.findViewById<MaterialButton>(R.id.btnEditDone).setOnClickListener { sheet.dismiss() }
+
+        editSink = { applyRank(it) }
+        sheet.setOnDismissListener { editSink = null }
+        sheet.setContentView(v)
+        sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        render()
+        sheet.show()
+    }
+
     /** Erkannter Satz: nur Karten zählen (die erste Vermutung, in der Karten vorkommen). */
     override fun onHeard(alternatives: List<String>) {
         val heard = alternatives.firstOrNull { VoiceParser.parse(it).isNotEmpty() }
         if (heard == null) {
             showVoice("🎤 «${alternatives.first()}» ?", 1800)
+            return
+        }
+        // Korrigieren-Fenster offen: gesagte Karte gilt dort
+        editSink?.let { sink ->
+            val rs = VoiceParser.parse(heard)
+            rs.forEach { sink(it) }
+            showVoice("🎤 «${heard.take(40)}»\n" + rs.joinToString(" · ") { cardLabel(it) } + " (Korrektur)", 3000)
             return
         }
         val done = ArrayList<String>()

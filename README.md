@@ -27,7 +27,8 @@ Die App hört zu, bis 🎤 wieder angetippt wird. Solange sie zuhört, ist der M
 
 ## Plätze
 - **Leeren Platz kurz antippen:** spielt mit (gold) oder frei (gestrichelt).
-- **Platz mit Karten antippen:** auswählen, um ihm eine Karte zu geben.
+- **Platz mit Karten antippen:** öffnet «Platz N korrigieren». Dort nur die Karten dieses Platzes ändern: Karte antippen, dann den richtigen Wert drücken (oder sagen), 🗑 löscht sie, «+» legt eine dazu. Die Reihenfolge und die anderen Plätze bleiben, wie sie sind; ↶ nimmt auch Korrekturen zurück. «Hier weiter» macht den Platz zum aktuellen. Den Dealer korrigiert man genauso.
+- **Platz lange drücken:** direkt auswählen (die nächste Karte geht dorthin).
 - **Split:** Die rechte Hand bekommt zuerst ihre zweite Karte, dann die linke. Danach spielt der Spieler zuerst rechts, dann links.
 
 | Knopf | Funktion |
