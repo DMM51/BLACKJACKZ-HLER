@@ -11,7 +11,7 @@ Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt
 
 ## So spielst du
 1. Unter ⚙ die **Anzahl Plätze** (1–7), die **Decks** und den **Grundeinsatz** (1 Einheit, z. B. 5 Fr.) wählen.
-2. Die **Anleitung in der Tischmitte** sagt immer, was jetzt dran ist:
+2. Die **Anleitung oben auf dem Tisch** sagt immer, was jetzt dran ist (darunter der Dealer, dann die Plätze im flachen Bogen):
    1. **Einsatz:** «Wenig setzen» (Minimum) oder «Mehr setzen: 3 × 5 Fr. = 15 Fr.», je nach realem Score.
    2. **Austeilen:** für welchen Platz die nächste Karte eingegeben wird. Die Auswahl springt selbst weiter wie im Casino: jeder Platz, Dealer (offene Karte), jeder Platz die zweite.
    3. **Versicherung:** nur wenn der Dealer ein Ass zeigt, nehmen oder nicht (ab realem Score +3).

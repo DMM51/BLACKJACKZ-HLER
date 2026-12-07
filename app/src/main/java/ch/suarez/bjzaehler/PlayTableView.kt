@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
@@ -31,12 +30,12 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 /**
- * Blackjack-Tisch für den Spielmodus: Dealer oben an der geraden Kante, die Plätze auf dem Bogen
- * (Platz 1 = links vom Dealer = rechts im Bild, wie im Casino). Pro Hand die Karten und der Tipp.
- * Antippen = Platz/Dealer auswählen, lange drücken = Platz frei/besetzt.
+ * Blackjack-Tisch: oben die Anleitung (was jetzt zu tun ist), darunter der Dealer, darunter die
+ * Plätze in einem flachen Bogen (Platz 1 = links vom Dealer = rechts im Bild, wie im Casino).
+ * Pro Platz: Karten (zum Dealer hin), Kreis mit Nummer, darunter der Tipp.
+ * Antippen: leerer Platz = spielt/frei, Platz mit Karten = korrigieren; lange drücken = auswählen.
  */
 class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
@@ -52,14 +51,21 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
     // Geometrie (wird bei jedem Zeichnen neu berechnet)
     private var cx = 0f
-    private var edgeY = 0f
-    private var rx = 0f
-    private var ry = 0f
+    private var feltL = 0f
+    private var feltR = 0f
+    private var feltTop = 0f
+    private var feltBot = 0f
+    private var arcA = 0f
     private var cw = 0f
     private var ch = 0f
     private var spotR = 0f
+    private var chipSize = 0f
+    private var spacing = 0f
+    private var dealerTop = 0f
+    private var dealerBottom = 0f
+    private var dw = 0f
+    private var dh = 0f
     private val spots = ArrayList<PointF>()
-    private val dirs = ArrayList<PointF>()
 
     // Trefferflächen aus dem letzten Zeichnen
     private class Hit(val target: Target, val rect: RectF)
@@ -78,7 +84,6 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
     private val feltPaint = fill(Color.rgb(16, 96, 58))
     private val railPaint = stroke(Color.rgb(92, 58, 30), 9f)
     private val railEdge = stroke(Color.rgb(150, 105, 60), 1.5f)
-    private val linePaint = stroke(Color.argb(70, 240, 210, 140), 1.2f)
     private val printPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(120, 240, 210, 140)
         textAlign = Paint.Align.CENTER
@@ -180,48 +185,55 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
     // ------------------------------------------------------------------ Geometrie
 
-    private var spacing = 0f
-    private var dealerBottom = 0f
-
-    private fun layoutTable(w: Float, h: Float, seats: Int) {
+    /** Filz: oben gerade Kante (Dealer), Seiten gerade, unten ein flacher Bogen. */
+    private fun layoutFelt(w: Float, h: Float) {
         val pad = 6f * d
         cx = w / 2f
-        rx = w / 2f - pad
-        // so tief wie Platz da ist (oben Raum für Dealer und Anleitung), höchstens ein tiefer Bogen
-        ry = min(h - 2 * pad - 150f * d - GUIDE_H * d, rx * 1.9f).coerceAtLeast(rx * 0.55f)
-        edgeY = h - pad - ry
+        feltL = pad
+        feltR = w - pad
+        feltTop = pad
+        feltBot = h - pad
+        arcA = min(0.16f * w, 0.16f * h)
+    }
+
+    /**
+     * Dealer und Plätze unterhalb von [startY] anordnen. Kartengrösse aus der Breite pro Platz,
+     * notfalls kleiner, damit alles passt; übriger Platz wird gleichmässig verteilt.
+     */
+    private fun layoutSeats(n: Int, startY: Float) {
+        val m = max(26f * d, 0.07f * (feltR - feltL))
+        spacing = if (n > 1) (feltR - feltL - 2 * m) / (n - 1) else (feltR - feltL) * 0.4f
+        val sag = if (n > 2) min(arcA * 0.55f, 18f * d) else 0f
+        var c = (spacing * 0.70f).coerceIn(24f * d, 50f * d)
+        var content = 0f
+        while (true) {
+            dw = (c * 1.15f).coerceIn(34f * d, 54f * d)
+            dh = dw * 1.4f
+            val chh = c * 1.4f
+            val r = c * 0.36f
+            val size = (c * 0.36f).coerceIn(11f * d, 15f * d)
+            val dealerH = 12f * d + dh
+            val bandH = chh * 1.44f + 4f * d + 2 * r + 3f * d + 2.2f * size * 1.56f
+            content = (startY - feltTop) + 8f * d + dealerH + 14f * d + bandH + sag + arcA * 0.3f + 8f * d
+            if (content <= feltBot - feltTop || c <= 22f * d) break
+            c -= 1f * d
+        }
+        cw = c
+        ch = c * 1.4f
+        spotR = max(11f * d, c * 0.36f)
+        chipSize = (c * 0.36f).coerceIn(11f * d, 15f * d)
+        val left = max(0f, (feltBot - feltTop) - content)
+        dealerTop = startY + 8f * d + left * 0.25f
+        dealerBottom = dealerTop + 12f * d + dh
+        val bandTop = dealerBottom + 14f * d + left * 0.40f
         spots.clear()
-        dirs.clear()
-        // Plätze gleichmässig nach Bogenlänge verteilen (Platz 1 rechts = links vom Dealer)
-        val f = 0.76f
-        val n = 360
-        val th0 = Math.toRadians(10.0)
-        val th1 = Math.toRadians(170.0)
-        val px = FloatArray(n + 1)
-        val py = FloatArray(n + 1)
-        val len = FloatArray(n + 1)
-        for (k in 0..n) {
-            val a = th0 + (th1 - th0) * k / n
-            px[k] = cx + f * rx * cos(a).toFloat()
-            py[k] = edgeY + f * ry * sin(a).toFloat()
-            if (k > 0) len[k] = len[k - 1] + hypot(px[k] - px[k - 1], py[k] - py[k - 1])
+        val half = (feltR - feltL) / 2f - m
+        for (i in 0 until n) {
+            val x = if (n == 1) cx else feltR - m - i * (feltR - feltL - 2 * m) / (n - 1)
+            val u = if (half > 0) (x - cx) / half else 0f
+            val off = sag * (1f - u * u)
+            spots += PointF(x, bandTop + ch * 1.44f + 4f * d + spotR + off)
         }
-        val total = len[n]
-        var k = 0
-        for (i in 0 until seats) {
-            val target = total * (i + 0.5f) / seats
-            while (k < n && len[k] < target) k++
-            val p = PointF(px[k], py[k])
-            spots += p
-            val vx = cx - p.x
-            val vy = (edgeY + 0.1f * ry) - p.y
-            val nn = hypot(vx, vy).coerceAtLeast(1f)
-            dirs += PointF(vx / nn, vy / nn)
-        }
-        spacing = total / seats
-        cw = (spacing * 0.40f).coerceIn(22f * d, 46f * d).coerceAtMost(ry * 0.17f).coerceAtLeast(20f * d)
-        ch = cw * 1.4f
-        spotR = cw * 0.42f
     }
 
     // ------------------------------------------------------------------ Zeichnen
@@ -232,53 +244,43 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         val w = width.toFloat()
         val h = height.toFloat()
         canvas.drawRect(0f, 0f, w, h, bgPaint)
-        layoutTable(w, h, g.seats)
+        layoutFelt(w, h)
         hits.clear()
         dealerHit.setEmpty()
 
         drawFelt(canvas)
+        // oben: Anleitung, darunter klein die Hausregeln
+        var y = drawGuide(canvas, g, feltTop + 10f * d, max(56f * d, 0.26f * h))
+        if (h > 360f * d) {
+            val rules = if (english) "BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON 17" else "BLACKJACK ZAHLT 3 ZU 2 · DEALER STEHT AUF 17"
+            printPaint.textSize = 9.5f * d
+            while (printPaint.measureText(rules) > w - 30f * d && printPaint.textSize > 7f * d) printPaint.textSize -= 0.5f * d
+            canvas.drawText(rules, cx, y + 14f * d, printPaint)
+            y += 18f * d
+        }
+        layoutSeats(g.seats, y)
         drawDealer(canvas, g)
-        drawGuide(canvas, g)
         val tips = g.tips()
         // erst alle Karten, dann alle Schilder (damit keine Nachbarkarte ein Schild verdeckt)
-        val areas = HashMap<Target, RectF>()
-        for (s in 0 until g.seats) drawSeatCards(canvas, g, s, areas)
+        for (s in 0 until g.seats) drawSeatCards(canvas, g, s)
         for (s in 0 until g.seats) drawSeatTips(canvas, g, s, tips.filter { it.target.seat == s })
     }
 
     private fun drawFelt(canvas: Canvas) {
-        val top = 6f * d
         val path = Path().apply {
-            moveTo(cx - rx, top)
-            lineTo(cx + rx, top)
-            lineTo(cx + rx, edgeY)
-            arcTo(RectF(cx - rx, edgeY - ry, cx + rx, edgeY + ry), 0f, 180f)
+            moveTo(feltL, feltTop)
+            lineTo(feltR, feltTop)
+            lineTo(feltR, feltBot - arcA)
+            arcTo(RectF(feltL, feltBot - 2 * arcA, feltR, feltBot), 0f, 180f)
             close()
         }
         feltPaint.shader = RadialGradient(
-            cx, edgeY + ry * 0.2f, max(rx, ry) * 1.2f,
+            cx, (feltTop + feltBot) * 0.5f, max(feltR - feltL, feltBot - feltTop) * 0.75f,
             Color.rgb(22, 118, 72), Color.rgb(10, 70, 42), Shader.TileMode.CLAMP,
         )
         canvas.drawPath(path, feltPaint)
         canvas.drawPath(path, railPaint)
         canvas.drawPath(path, railEdge)
-
-        // Jetonablage des Dealers an der geraden Kante
-        val trayW = min(rx * 0.9f, 180f * d)
-        val tray = RectF(cx - trayW / 2, top, cx + trayW / 2, top + 9f * d)
-        val trayPaint = fill(Color.rgb(40, 40, 40)).apply {
-            shader = LinearGradient(0f, tray.top, 0f, tray.bottom, Color.rgb(70, 70, 70), Color.rgb(25, 25, 25), Shader.TileMode.CLAMP)
-        }
-        canvas.drawRoundRect(tray, 3f * d, 3f * d, trayPaint)
-        val chipColors = intArrayOf(Color.rgb(200, 40, 40), Color.rgb(30, 90, 200), Color.rgb(30, 150, 70), Color.rgb(20, 20, 20), Color.rgb(230, 230, 230))
-        val nChips = 10
-        for (i in 0 until nChips) {
-            val x = tray.left + (i + 0.5f) * tray.width() / nChips
-            canvas.drawCircle(x, tray.centerY(), 3.2f * d, fill(chipColors[i % chipColors.size]))
-        }
-        // Linie, auf der die Spieler-Plätze liegen
-        val f = 0.76f
-        canvas.drawArc(RectF(cx - f * rx, edgeY - f * ry, cx + f * rx, edgeY + f * ry), 8f, 164f, false, linePaint)
     }
 
     private val guideStep = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -301,18 +303,10 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             .setIncludePad(false)
             .build()
 
-    /** Anleitung in der Tischmitte: was der Spieler jetzt tun muss. Darunter (wenn Platz) die Hausregeln. */
-    private fun drawGuide(canvas: Canvas, g: PlayGame) {
+    /** Anleitung oben: was der Spieler jetzt tun muss. Liefert die Unterkante. */
+    private fun drawGuide(canvas: Canvas, g: PlayGame, top: Float, maxH: Float): Float {
         val guide = PlayGuide.of(g, english, unitFr, voice)
-        val top = dealerBottom + 6f * d
-        // Unterkante: oberhalb der Karten der Plätze
-        var bottom = Float.MAX_VALUE
-        for (i in spots.indices) {
-            val reach = spotR + 4f * d + ch * 0.55f
-            bottom = min(bottom, spots[i].y + dirs[i].y * reach - ch * 0.75f)
-        }
-        bottom = max(bottom - 4f * d, top + 52f * d)
-        val boxW = min(width - 24f * d, 340f * d)
+        val boxW = min(width - 32f * d, 420f * d)
         val pad = 8f * d
         val tw = (boxW - 2 * pad).toInt().coerceAtLeast(10)
 
@@ -327,20 +321,20 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             GuideTone.RESULT -> Color.rgb(230, 180, 80)
         }
         guideStep.color = toneColor
-        var mainSize = 17f * d
-        var hintSize = 12.5f * d
+        var mainSize = 16f * d
+        var hintSize = 12f * d
         var withHint = guide.hint != null
         lateinit var mainL: StaticLayout
         var hintL: StaticLayout? = null
         var total = 0f
         while (true) {
-            guideStep.textSize = 11f * d
+            guideStep.textSize = 10.5f * d
             guideMain.textSize = mainSize
             guideHint.textSize = hintSize
-            mainL = textLayout(guide.main, guideMain, tw, 3)
+            mainL = textLayout(guide.main, guideMain, tw, 2)
             hintL = if (withHint) textLayout(guide.hint!!, guideHint, tw, 2) else null
             total = 2 * pad + guideStep.textSize * 1.3f + 3f * d + mainL.height + (hintL?.let { it.height + 4f * d } ?: 0f)
-            if (total <= bottom - top) break
+            if (total <= maxH) break
             if (mainSize > 13f * d) {
                 mainSize -= 1f * d
                 hintSize = max(10.5f * d, hintSize - 0.5f * d)
@@ -369,16 +363,11 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             it.draw(canvas)
             canvas.restore()
         }
-
-        // Hausregeln als Aufdruck, wenn darunter noch Platz ist
-        val rules = if (english) "BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON 17" else "BLACKJACK ZAHLT 3 ZU 2 · DEALER STEHT AUF 17"
-        printPaint.textSize = 10f * d
-        if (bottom - box.bottom > 22f * d && printPaint.measureText(rules) < width - 30f * d) {
-            canvas.drawText(rules, cx, box.bottom + 16f * d, printPaint)
-        }
+        return box.bottom
     }
 
-    private fun drawCard(canvas: Canvas, r: RectF, rank: Rank) {
+    /** Karte; [cornerRight]: Eckzeichen rechts (wenn die nächste Karte links darüber liegt). */
+    private fun drawCard(canvas: Canvas, r: RectF, rank: Rank, cornerRight: Boolean = false) {
         val rad = r.width() * 0.12f
         canvas.drawRoundRect(RectF(r.left + 1.5f * d, r.top + 2f * d, r.right + 1.5f * d, r.bottom + 2f * d), rad, rad, cardShadow)
         canvas.drawRoundRect(r, rad, rad, cardFill)
@@ -388,8 +377,14 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             Rank.ACE -> "A"
             else -> rank.label
         }
-        cornerPaint.textSize = r.width() * 0.26f
-        canvas.drawText(label, r.left + r.width() * 0.09f, r.top + cornerPaint.textSize * 1.0f, cornerPaint)
+        cornerPaint.textSize = r.width() * (if (label.length > 1) 0.22f else 0.26f)
+        if (cornerRight) {
+            cornerPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(label, r.right - r.width() * 0.07f, r.top + cornerPaint.textSize * 1.05f, cornerPaint)
+        } else {
+            cornerPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText(label, r.left + r.width() * 0.07f, r.top + cornerPaint.textSize * 1.05f, cornerPaint)
+        }
         rankPaint.textSize = r.width() * (if (label.length > 1) 0.46f else 0.56f)
         canvas.drawText(label, r.centerX(), r.centerY() + rankPaint.textSize * 0.36f + r.height() * 0.06f, rankPaint)
     }
@@ -407,17 +402,28 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         canvas.drawRoundRect(e, 8f * d, 8f * d, selPaint)
     }
 
+    /** Kurzformen, wenn ein Schild auch mit kleinster Schrift zu breit ist. */
+    private val shortWords = listOf(
+        "VERDOPPELN" to "DOPPELN", "SPLITTEN" to "SPLIT", "VERSICHERUNG" to "VERS.", "ÜBERKAUFT" to "ÜBER",
+        "UNENTSCHIEDEN" to "PUSH", "DOUBLE DOWN" to "DOUBLE", "INSURANCE" to "INS.",
+    )
+
     /**
-     * Farbiges Schild mit einem Wort, oben an [yTop]. Wird die Schrift breiter als [maxW],
-     * wird sie verkleinert (nicht kleiner als 9 dp). Liefert die Höhe zurück.
+     * Farbiges Schild, oben an [yTop], mittig bei [x]. Ist es breiter als [maxW], wird die Schrift
+     * kleiner (bis 9 dp), danach die Kurzform genommen. Liefert die Höhe zurück.
      */
-    private fun drawChip(canvas: Canvas, x: Float, yTop: Float, text: String, bg: Int, dark: Boolean, size0: Float, maxW: Float = Float.MAX_VALUE, glow: Float = 0f): Float {
+    private fun drawChip(canvas: Canvas, x: Float, yTop: Float, text0: String, bg: Int, dark: Boolean, size0: Float, maxW: Float = Float.MAX_VALUE, glow: Float = 0f): Float {
+        var text = text0
         var size = size0
         chipText.textSize = size
         var tw = chipText.measureText(text)
         while (tw + size * 1.1f > maxW && size > 9f * d) {
             size -= 0.5f * d
             chipText.textSize = size
+            tw = chipText.measureText(text)
+        }
+        if (tw + size * 1.1f > maxW) {
+            for ((long, short) in shortWords) text = text.replace(long, short)
             tw = chipText.measureText(text)
         }
         chipText.color = if (dark) Color.rgb(20, 20, 20) else Color.WHITE
@@ -430,20 +436,23 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         canvas.drawRoundRect(r, hh, hh, chipPaint)
         canvas.drawText(text, r.centerX(), y + size * 0.36f, chipText)
         if (glow > 0f) {
-            val g = 3.5f * d
+            val gl = 3.5f * d
             pulsePaint.alpha = (glow * 255).toInt().coerceIn(0, 255)
-            canvas.drawRoundRect(RectF(r.left - g, r.top - g, r.right + g, r.bottom + g), hh + g, hh + g, pulsePaint)
+            canvas.drawRoundRect(RectF(r.left - gl, r.top - gl, r.right + gl, r.bottom + gl), hh + gl, hh + gl, pulsePaint)
         }
         return 2 * hh
     }
 
+    private fun chipWidth(text: String, size: Float): Float {
+        chipText.textSize = size
+        return chipText.measureText(text) + size * 1.1f
+    }
+
+    /** Dealer: Karten in der Mitte, rechts daneben Wert/Zug und Versicherung. */
     private fun drawDealer(canvas: Canvas, g: PlayGame) {
-        val dw = (cw * 1.2f).coerceIn(34f * d, 50f * d)
-        val dh = dw * 1.4f
-        val labelY = 6f * d + 22f * d
-        printPaint.textSize = 11f * d
-        canvas.drawText("DEALER", cx, labelY, printPaint)
-        val cardsTop = labelY + 7f * d
+        printPaint.textSize = 10f * d
+        canvas.drawText("DEALER", cx, dealerTop + 7f * d, printPaint)
+        val cardsTop = dealerTop + 12f * d
         val n = g.dealer.size
         val step = dw * 0.62f
         val slots = if (g.target.isDealer) n + 1 else max(n, 1)
@@ -460,11 +469,9 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             val r = RectF(cx - dw / 2, cardsTop, cx + dw / 2, cardsTop + dh)
             canvas.drawRoundRect(r, dw * 0.12f, dw * 0.12f, spotOff)
         }
-        dealerHit.set(area.left - cw, 0f, area.right + cw, area.bottom + 6f * d)
 
-        // Wert und Zug des Dealers, Versicherung
-        val size = (cw * 0.36f).coerceIn(11f * d, 15f * d)
-        var y = area.bottom + 6f * d
+        // Schilder: Wert · Zug, darunter Versicherung
+        val chips = ArrayList<Triple<String, Int, Boolean>>()
         if (n > 0) {
             val v = g.dealerValue
             val mv = g.dealerMove
@@ -475,54 +482,47 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
                 Move.BLACKJACK -> "BLACKJACK"
                 else -> null
             }
-            val text = if (word != null) "${v.total} · $word" else Readout.handValue(v)
             val col = when (mv) {
                 Move.HIT -> Color.rgb(100, 190, 245)
                 Move.STAND -> Color.rgb(214, 72, 72)
                 Move.BUST -> Color.rgb(110, 110, 110)
                 Move.BLACKJACK -> Color.rgb(60, 170, 90)
-                else -> Color.argb(210, 30, 30, 30)
+                else -> Color.argb(220, 25, 25, 25)
             }
-            y += drawChip(canvas, cx, y, text, col, mv == Move.HIT, size) + 4f * d
+            chips += Triple(if (word != null) "${v.total} · $word" else Readout.handValue(v), col, mv == Move.HIT)
         }
-        val ins = g.insurance
-        if (ins != null) {
+        g.insurance?.let { ins ->
             val text = when {
                 ins -> if (english) "INSURANCE ✓" else "VERSICHERUNG ✓"
                 else -> if (english) "NO INSURANCE" else "KEINE VERSICHERUNG"
             }
-            y += drawChip(canvas, cx, y, text, if (ins) Color.rgb(30, 160, 160) else Color.argb(210, 60, 60, 60), false, size * 0.9f) + 4f * d
+            chips += Triple(text, if (ins) Color.rgb(30, 160, 160) else Color.argb(220, 60, 60, 60), false)
         }
-        dealerBottom = max(y, area.bottom + 6f * d + size * 3.2f)
+        val size = chipSize
+        val chipLeft = area.right + 12f * d
+        val widest = chips.maxOfOrNull { chipWidth(it.first, size) } ?: 0f
+        var right = area.right
+        if (chips.isNotEmpty()) {
+            val maxW = feltR - 8f * d - chipLeft
+            var y = area.centerY() - (chips.size * size * 1.56f + (chips.size - 1) * 4f * d) / 2f
+            for ((text, col, dark) in chips) {
+                val wch = min(chipWidth(text, size), maxW)
+                y += drawChip(canvas, chipLeft + wch / 2f, y, text, col, dark, size, maxW) + 4f * d
+            }
+            right = chipLeft + min(widest, maxW)
+        }
+        dealerHit.set(area.left - cw, dealerTop - 4f * d, max(area.right + cw, right), area.bottom + 6f * d)
     }
 
     private fun handScale(m: Int) = when {
-        m >= 3 -> 0.72f
-        m == 2 -> 0.85f
+        m >= 3 -> 0.66f
+        m == 2 -> 0.8f
         else -> 1f
     }
 
-    private fun handRects(anchor: PointF, n: Int, scale: Float): List<RectF> {
-        val w = cw * scale
-        val hgt = ch * scale
-        var ox = w * 0.30f
-        var oy = hgt * 0.20f
-        if (n > 1) {
-            val k = min(1f, cw * 1.3f / (oy * (n - 1)))
-            ox *= k
-            oy *= k
-        }
-        return (0 until n).map { i ->
-            val x = anchor.x + i * ox
-            val y = anchor.y - i * oy
-            RectF(x - w / 2, y - hgt / 2, x + w / 2, y + hgt / 2)
-        }
-    }
-
-    /** Platz-Kreis, Karten, Auswahl. */
-    private fun drawSeatCards(canvas: Canvas, g: PlayGame, s: Int, areas: MutableMap<Target, RectF>) {
+    /** Platz-Kreis, Karten (zum Dealer hin gestapelt, zur Tischmitte versetzt), Auswahl. */
+    private fun drawSeatCards(canvas: Canvas, g: PlayGame, s: Int) {
         val spot = spots[s]
-        val dir = dirs[s]
         val on = g.isActive(s)
         val hands = g.hands(s)
         val m = hands.size
@@ -530,28 +530,35 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
         canvas.drawCircle(spot.x, spot.y, spotR, if (on) spotFillOn else spotFill)
         canvas.drawCircle(spot.x, spot.y, spotR, if (on) spotLine else spotOff)
-        spotText.textSize = spotR * 1.05f
-        spotText.alpha = if (on) 230 else 110
+        spotText.textSize = spotR * 1.1f
+        spotText.alpha = if (on) 235 else 110
         canvas.drawText("${s + 1}", spot.x, spot.y + spotText.textSize * 0.36f, spotText)
         val spotRect = RectF(spot.x - spotR, spot.y - spotR, spot.x + spotR, spot.y + spotR)
         if (!on) {
             drawChip(canvas, spot.x, spot.y + spotR + 3f * d, if (english) "free" else "frei", Color.argb(170, 0, 0, 0), false, 10f * d)
-            hits += Hit(Target(s, 0), spotRect)
+            hits += Hit(Target(s, 0), RectF(spotRect).apply { inset(-cw * 0.4f, -ch * 0.8f) })
             return
         }
 
-        val perp = PointF(-dir.y, dir.x)
-        val reach = spotR + 4f * d + ch * scale * 0.55f
-        val base = PointF(spot.x + dir.x * reach, spot.y + dir.y * reach)
         val sel = g.target
+        val stackH = ch * 1.44f
         for ((hi, hand) in hands.withIndex()) {
-            // Hand 1 (zuerst gespielt) rechts, weitere nach links
-            val off = ((m - 1) / 2f - hi) * cw * scale * 1.25f
-            val anchor = PointF(base.x + perp.x * off, base.y + perp.y * off)
+            val w = cw * scale
+            val hgt = ch * scale
+            val ax = spot.x + ((m - 1) / 2f - hi) * cw * scale * 1.15f
+            val ay = spot.y - spotR - 4f * d - hgt / 2f
             val isSel = !sel.isDealer && sel.seat == s && sel.hand == hi
-            val n = hand.cards.size + if (isSel) 1 else 0
-            val rects = handRects(anchor, max(n, 1), scale)
-            for ((i, r) in hand.cards.withIndex()) drawCard(canvas, rects[i], r)
+            val k = max(1, hand.cards.size + if (isSel) 1 else 0)
+            // Stapel wächst nach oben und zur Tischmitte (am Rand nichts abgeschnitten)
+            val sgn = if (ax < cx - 1f || g.seats == 1) 1f else -1f
+            val oy = if (k > 1) min(hgt * 0.22f, (stackH - hgt) / (k - 1)) else 0f
+            val ox = sgn * w * 0.30f * (oy / (hgt * 0.22f))
+            val rects = (0 until k).map { j ->
+                val x = ax + j * ox
+                val y = ay - j * oy
+                RectF(x - w / 2, y - hgt / 2, x + w / 2, y + hgt / 2)
+            }
+            for ((i, r) in hand.cards.withIndex()) drawCard(canvas, rects[i], r, cornerRight = sgn < 0)
             val area = RectF(rects.first())
             for (r in rects) area.union(r)
             if (isSel) {
@@ -562,7 +569,6 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
                 smallText.textSize = 10f * d
                 canvas.drawText("${hi + 1}", area.centerX(), area.top - 4f * d, smallText)
             }
-            areas[Target(s, hi)] = area
             hits += Hit(Target(s, hi), RectF(area).apply { union(spotRect) })
         }
     }
@@ -572,8 +578,8 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         if (!g.isActive(s) || tips.isEmpty()) return
         val spot = spots[s]
         val m = g.hands(s).size
-        val size = (cw * 0.36f).coerceIn(11f * d, 15f * d) * if (m > 2) 0.78f else if (m == 2) 0.88f else 1f
-        val maxW = spacing * 0.98f
+        val size = chipSize * if (m > 2) 0.78f else if (m == 2) 0.88f else 1f
+        val maxW = spacing * 0.96f
         var y = spot.y + spotR + 3f * d
         val now = android.os.SystemClock.uptimeMillis()
         for (tip in tips) {
@@ -604,7 +610,6 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
     }
 
     companion object {
-        private const val GUIDE_H = 96f
         private const val PULSE_MS = 2200L
     }
 
@@ -642,7 +647,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         }
         if (best == null || bestD > cw * 2.5f) {
             // weit weg von allen Plätzen: oben = Dealer
-            return if (y < edgeY + ry * 0.3f) Target.Dealer else best
+            return if (y < dealerBottom + 20f * d) Target.Dealer else best
         }
         return best
     }

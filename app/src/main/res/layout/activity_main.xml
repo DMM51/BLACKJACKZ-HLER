@@ -6,10 +6,11 @@
     android:background="@color/bg"
     android:orientation="vertical">
 
+    <!-- Tisch: gut die Hälfte des Bildschirms; der Rest gehört grossen Tasten -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="0.58">
 
         <ch.suarez.bjzaehler.PlayTableView
             android:id="@+id/playTable"
@@ -22,9 +23,10 @@
             android:id="@+id/voiceText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|end"
-            android:layout_marginTop="22dp"
-            android:layout_marginEnd="14dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="10dp"
+            android:layout_marginHorizontal="14dp"
+            android:gravity="center"
             android:background="@drawable/bg_voice"
             android:paddingHorizontal="10dp"
             android:paddingVertical="5dp"
@@ -37,7 +39,8 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="0.42"
         android:orientation="vertical"
         android:paddingHorizontal="6dp"
         android:paddingTop="6dp"
@@ -149,108 +152,109 @@
         </LinearLayout>
 
         <LinearLayout
-            style="@style/BtnRow"
+            style="@style/KeyRow"
             android:layout_marginTop="6dp">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k2"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Zwei"
                 android:text="2" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k3"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Drei"
                 android:text="3" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k4"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Vier"
                 android:text="4" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k5"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Fünf"
                 android:text="5" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k6"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Sechs"
                 android:text="6" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSplit"
-                style="@style/BJAction"
+                style="@style/MainAction"
                 android:contentDescription="Teilen"
                 android:text="Split" />
         </LinearLayout>
 
-        <LinearLayout style="@style/BtnRow">
+        <LinearLayout style="@style/KeyRow">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k7"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Sieben"
                 android:text="7" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k8"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Acht"
                 android:text="8" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k9"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Neun"
                 android:text="9" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k10"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Zehn oder Bild"
                 android:text="10/B" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/kA"
-                style="@style/BJKey"
+                style="@style/MainKey"
                 android:contentDescription="Ass"
                 android:text="A" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnNext"
-                style="@style/BJAction"
+                style="@style/MainAction"
                 android:contentDescription="Weiter zum nächsten Platz"
                 android:text="➜" />
         </LinearLayout>
 
         <LinearLayout
-            style="@style/BtnRow"
+            style="@style/KeyRow"
+            android:layout_weight="0.85"
             android:layout_marginTop="2dp">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnVoice"
-                style="@style/BJButton"
+                style="@style/MainButton"
                 android:contentDescription="Spracheingabe ein oder aus"
                 android:text="🎤" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBet"
-                style="@style/BJButton"
+                style="@style/MainButton"
                 android:contentDescription="Einsatz-Tabelle"
                 android:text="💰" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnUndo"
-                style="@style/BJButton"
+                style="@style/MainButton"
                 android:contentDescription="Letzte Karte zurücknehmen"
                 android:text="↶" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRound"
-                style="@style/BJButton"
+                style="@style/MainButton"
                 android:contentDescription="Neue Runde"
                 android:text="⏭" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnShoe"
-                style="@style/BJButton"
+                style="@style/MainButton"
                 android:contentDescription="Neuer Shoe"
                 android:text="⟲" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSettings"
-                style="@style/BJButton"
+                style="@style/MainButton"
                 android:contentDescription="Einstellungen"
                 android:text="⚙" />
         </LinearLayout>

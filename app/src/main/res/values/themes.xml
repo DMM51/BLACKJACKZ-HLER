@@ -45,6 +45,32 @@
         <item name="android:maxLines">1</item>
     </style>
 
+    <!-- Hauptbildschirm: Tasten füllen ihre Zeile, Zeilen teilen sich die Höhe -->
+    <style name="KeyRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+
+    <style name="MainKey" parent="BJKey">
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:textSize">26sp</item>
+        <item name="android:minHeight">40dp</item>
+    </style>
+
+    <style name="MainAction" parent="BJAction">
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:minHeight">40dp</item>
+    </style>
+
+    <style name="MainButton" parent="BJButton">
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:minHeight">40dp</item>
+    </style>
+
     <style name="BtnRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
