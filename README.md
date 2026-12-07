@@ -43,7 +43,7 @@ Die App hört zu, bis 🎤 wieder angetippt wird. Solange sie zuhört, ist der M
 | ⚙ | Decks, Plätze, Grundeinsatz, Tipps |
 
 ## Tipps
-Unter jedem Platz steht der richtige Zug: **Ziehen, Stehen, Verdoppeln, Splitten**. Zeigt der Dealer ein Ass, kommt die **Versicherung** dazu. In ⚙:
+Unter jedem Platz steht der richtige Zug: **Ziehen, Stehen, Verdoppeln, Splitten**. Zeigt der Dealer ein Ass, kommt die **Versicherung** dazu. Die Tipps werden nach jeder Karte mit dem neuen realen Score neu berechnet. Kippt ein Tipp, weil ein anderer Spieler gezogen hat (z. B. 16 gegen 10: von Stehen auf Ziehen), blinkt das Schild kurz, und oben steht «Score geändert → Platz 1: ZIEHEN». In ⚙:
 - **«Nur der Zug»** oder **«Zug + Handwert»** (zusätzlich Handwert und Markierung «TC» bei Abweichungen nach realem Score)
 - **Deutsch** oder **English** (Hit, Stand, Double Down, Split, Insurance)
 

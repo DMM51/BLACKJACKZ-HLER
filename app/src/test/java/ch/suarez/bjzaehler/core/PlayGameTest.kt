@@ -358,3 +358,53 @@ class VoiceParserTest {
         assertTrue(PlayGuide.of(g, voice = true).hint!!.contains("➜"))
     }
 }
+
+class TipsFollowCountTest {
+
+    private fun move(g: PlayGame, seat: Int) = g.tips().first { it.target == Target(seat) }.advice!!.move
+
+    @Test
+    fun otherPlayersCardChangesTip() {
+        val g = PlayGame(seats = 2, decks = 6)
+        // P1 10, P2 5, Dealer 10, P1 6, P2 5 → Score +1, real ≈ +0,17
+        listOf(Rank.TEN, Rank.FIVE, Rank.TEN, Rank.SIX, Rank.FIVE).forEach { g.add(it) }
+        assertTrue(g.counter.trueCount > 0)
+        assertEquals(Move.STAND, move(g, 0)) // 16 gegen 10: stehen, weil real > 0
+        g.next() // P1 steht → P2
+        g.add(Rank.KING) // P2 zieht eine Zehn → Score 0
+        assertEquals(0, g.counter.runningCount)
+        assertEquals(Move.HIT, move(g, 0)) // jetzt ziehen (real nicht mehr > 0)
+        // P2 zieht noch eine kleine Karte (gedanklich): Score +1 → wieder stehen
+        assertTrue(g.replaceCard(Target(1), 2, Rank.FOUR))
+        assertEquals(Move.STAND, move(g, 0))
+    }
+
+    @Test
+    fun insuranceFollowsCount() {
+        val g = PlayGame(seats = 1, decks = 1)
+        repeat(9) { g.counter.addRank(Rank.FIVE, false) } // Score +9
+        listOf(Rank.NINE, Rank.ACE, Rank.EIGHT).forEach { g.add(it) } // −1 → +8, real hoch
+        assertEquals(true, g.insurance)
+        // Korrektur: es waren Zehnen statt Fünfen → Score fällt → keine Versicherung mehr
+        repeat(9) { g.counter.addRank(Rank.TEN, false) }
+        assertEquals(false, g.insurance)
+    }
+}
+
+class TipWatchTest {
+
+    @Test
+    fun reportsOnlyCountCausedChanges() {
+        val g = PlayGame(seats = 2, decks = 6)
+        val w = TipWatch()
+        listOf(Rank.TEN, Rank.FIVE, Rank.TEN, Rank.SIX, Rank.FIVE).forEach {
+            g.add(it)
+            w.update(g)
+        }
+        g.next()
+        g.add(Rank.KING) // P2 zieht: eigener Tipp ändert sich wegen der Karte (wird nicht gemeldet),
+        val ch = w.update(g) // P1 nur wegen des Zählstands (wird gemeldet)
+        assertEquals(listOf(TipWatch.Change(Target(0), Move.STAND, Move.HIT)), ch)
+        assertTrue(w.update(g).isEmpty()) // nichts Neues
+    }
+}

@@ -130,6 +130,29 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         isFakeBoldText = true
     }
 
+    // Schilder, deren Tipp sich wegen des Zählstands geändert hat: kurz blinken lassen
+    private val pulses = HashMap<Target, Long>()
+    private val pulsePaint = stroke(Color.rgb(255, 205, 70), 3f)
+
+    fun pulse(targets: Collection<Target>) {
+        if (targets.isEmpty()) return
+        val until = android.os.SystemClock.uptimeMillis() + PULSE_MS
+        for (t in targets) pulses[t] = until
+        postInvalidateOnAnimation()
+    }
+
+    private fun glowFor(t: Target, now: Long): Float {
+        val until = pulses[t] ?: return 0f
+        val left = until - now
+        if (left <= 0) {
+            pulses.remove(t)
+            return 0f
+        }
+        // dreimal aufleuchten, dann ausblenden
+        val phase = (PULSE_MS - left).toFloat() / PULSE_MS
+        return (0.5f + 0.5f * cos(phase * 6f * Math.PI.toFloat())) * (1f - phase * 0.5f)
+    }
+
     private val gestures = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
@@ -388,7 +411,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
      * Farbiges Schild mit einem Wort, oben an [yTop]. Wird die Schrift breiter als [maxW],
      * wird sie verkleinert (nicht kleiner als 9 dp). Liefert die Höhe zurück.
      */
-    private fun drawChip(canvas: Canvas, x: Float, yTop: Float, text: String, bg: Int, dark: Boolean, size0: Float, maxW: Float = Float.MAX_VALUE): Float {
+    private fun drawChip(canvas: Canvas, x: Float, yTop: Float, text: String, bg: Int, dark: Boolean, size0: Float, maxW: Float = Float.MAX_VALUE, glow: Float = 0f): Float {
         var size = size0
         chipText.textSize = size
         var tw = chipText.measureText(text)
@@ -406,6 +429,11 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         chipPaint.color = bg
         canvas.drawRoundRect(r, hh, hh, chipPaint)
         canvas.drawText(text, r.centerX(), y + size * 0.36f, chipText)
+        if (glow > 0f) {
+            val g = 3.5f * d
+            pulsePaint.alpha = (glow * 255).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(RectF(r.left - g, r.top - g, r.right + g, r.bottom + g), hh + g, hh + g, pulsePaint)
+        }
         return 2 * hh
     }
 
@@ -547,7 +575,10 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         val size = (cw * 0.36f).coerceIn(11f * d, 15f * d) * if (m > 2) 0.78f else if (m == 2) 0.88f else 1f
         val maxW = spacing * 0.98f
         var y = spot.y + spotR + 3f * d
+        val now = android.os.SystemClock.uptimeMillis()
         for (tip in tips) {
+            val glow = glowFor(tip.target, now)
+            if (glow > 0f) postInvalidateOnAnimation()
             val prefix = if (m > 1) "${tip.target.hand + 1}· " else ""
             val value = if (!tipsOnly) "${Readout.handValue(tip.value)} · " else ""
             val oc = tip.outcome
@@ -560,7 +591,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
                 a != null -> {
                     val word = a.move.word(english).uppercase() + if (!tipsOnly && a.deviation) " ·TC" else ""
                     val (bg, dark) = moveColor(a.move)
-                    y += drawChip(canvas, spot.x, y, prefix + value + word, bg, dark, size, maxW) + 2f * d
+                    y += drawChip(canvas, spot.x, y, prefix + value + word, bg, dark, size, maxW, glow) + 2f * d
                 }
                 !tipsOnly -> {
                     y += drawChip(canvas, spot.x, y, prefix + Readout.handValue(tip.value), Color.argb(200, 30, 30, 30), false, size, maxW) + 2f * d
@@ -574,6 +605,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
     companion object {
         private const val GUIDE_H = 96f
+        private const val PULSE_MS = 2200L
     }
 
     private fun moveColor(m: Move): Pair<Int, Boolean> = when (m) {

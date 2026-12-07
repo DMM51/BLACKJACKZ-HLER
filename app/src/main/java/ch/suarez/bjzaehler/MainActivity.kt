@@ -25,6 +25,7 @@ import ch.suarez.bjzaehler.core.PlayGame
 import ch.suarez.bjzaehler.core.PlayGuide
 import ch.suarez.bjzaehler.core.Rank
 import ch.suarez.bjzaehler.core.Target
+import ch.suarez.bjzaehler.core.TipWatch
 import ch.suarez.bjzaehler.core.VoiceParser
 import ch.suarez.bjzaehler.core.Readout
 import com.google.android.material.button.MaterialButton
@@ -60,6 +61,12 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startVoice() else toast("Ohne Mikrofon-Erlaubnis geht die Spracheingabe nicht")
         }
+
+    private val tipWatch = TipWatch()
+
+    /** Während die Spracheingabe Karten verarbeitet, sammelt sie die Meldung selbst ein. */
+    private var quietNotice = false
+    private var lastNotice: String? = null
 
     private var tipsOnly = true
     private var english = false
@@ -334,23 +341,30 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
             showVoice("🎤 «${alternatives.first()}» ?", 1800)
             return
         }
-        // Korrigieren-Fenster offen: gesagte Karte gilt dort
-        editSink?.let { sink ->
-            val rs = VoiceParser.parse(heard)
-            rs.forEach { sink(it) }
-            showVoice("🎤 «${heard.take(40)}»\n" + rs.joinToString(" · ") { cardLabel(it) } + " (Korrektur)", 3000)
-            return
+        quietNotice = true
+        try {
+            // Korrigieren-Fenster offen: gesagte Karte gilt dort
+            editSink?.let { sink ->
+                val rs = VoiceParser.parse(heard)
+                rs.forEach { sink(it) }
+                showVoice("🎤 «${heard.take(40)}»\n" + rs.joinToString(" · ") { cardLabel(it) } + " (Korrektur)" + noticeLine(), 3500)
+                return
+            }
+            val done = ArrayList<String>()
+            for (r in VoiceParser.parse(heard)) {
+                val t = game.target
+                game.add(r)
+                done += "${if (r == Rank.ACE) "A" else r.points.toString()} → ${place(t)}"
+            }
+            changed()
+            // oben: was die Erkennung gehört hat, darunter: was gezählt wurde (und ggf. geänderte Tipps)
+            showVoice("🎤 «${heard.take(40)}»\n" + done.joinToString(" · ") + noticeLine(), 3500)
+        } finally {
+            quietNotice = false
         }
-        val done = ArrayList<String>()
-        for (r in VoiceParser.parse(heard)) {
-            val t = game.target
-            game.add(r)
-            done += "${if (r == Rank.ACE) "A" else r.points.toString()} → ${place(t)}"
-        }
-        // oben: was die Erkennung gehört hat, darunter: was gezählt wurde
-        showVoice("🎤 «${heard.take(40)}»\n" + done.joinToString(" · "), 3000)
-        changed()
     }
+
+    private fun noticeLine(): String = lastNotice?.let { "\n$it" } ?: ""
 
     private fun place(t: Target): String = when {
         t.isDealer -> "Dealer"
@@ -418,7 +432,28 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         table.voice = voiceOn()
         table.contentDescription = describe()
         table.invalidate()
+        noticeTipChanges()
         if (save) save()
+    }
+
+    /**
+     * Tipps werden bei jeder Karte mit dem neuen realen Score neu berechnet. Kippt dadurch ein Tipp
+     * bei einer Hand, deren Karten gleich geblieben sind (ein anderer Spieler hat gezogen), blinkt
+     * ihr Schild kurz und oben steht, was sich geändert hat.
+     */
+    private fun noticeTipChanges() {
+        val ch = tipWatch.update(game)
+        val ins = tipWatch.insuranceChange(game)
+        if (ch.isEmpty() && ins == null) {
+            lastNotice = null
+            return
+        }
+        val parts = ch.map { "${place(it.target)}: ${it.to.word(english).uppercase()}" }.toMutableList()
+        if (ins != null) parts += if (ins) "Versicherung: JA" else "Versicherung: NEIN"
+        val text = "Score geändert → " + parts.joinToString(" · ")
+        table.pulse(ch.map { it.target })
+        lastNotice = text
+        if (!quietNotice) showVoice(text, 3500)
     }
 
     /** Text für den Screenreader: was auf dem Tisch liegt und was zu tun ist. */
