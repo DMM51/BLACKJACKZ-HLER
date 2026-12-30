@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Kamera (zuschaltbar): Karten im Bild erkennen -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- Spracheingabe: Karten ansagen statt tippen -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 

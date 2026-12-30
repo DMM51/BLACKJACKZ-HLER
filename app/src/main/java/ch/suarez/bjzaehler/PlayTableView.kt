@@ -35,7 +35,8 @@ import kotlin.math.min
  * Blackjack-Tisch: oben die Anleitung (was jetzt zu tun ist), darunter der Dealer, darunter die
  * Plätze in einem flachen Bogen (Platz 1 = links vom Dealer = rechts im Bild, wie im Casino).
  * Pro Platz: Karten (zum Dealer hin), Kreis mit Nummer, darunter der Tipp.
- * Antippen: leerer Platz = spielt/frei, Platz mit Karten = korrigieren; lange drücken = auswählen.
+ * Antippen: Karte = ändern, Platz = spielt/frei (mit Karten: nächste Karte dorthin), Dealer = auswählen;
+ * Platz lange drücken = nächste Karte dorthin.
  */
 class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
@@ -44,7 +45,9 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
     var english = false
     var unitFr = 0 // Grundeinsatz in Franken (0 = in Einheiten)
     var voice = false // Spracheingabe aktiv (Anleitung nennt die Sprachbefehle)
-    var onSelect: ((Target) -> Unit)? = null
+    var onCardTap: ((Target, Int) -> Unit)? = null
+    var onSeatTap: ((Int) -> Unit)? = null
+    var onDealerTap: (() -> Unit)? = null
     var onSeatLongPress: ((Int) -> Unit)? = null
 
     private val d = resources.displayMetrics.density
@@ -72,6 +75,11 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
     private val hits = ArrayList<Hit>()
     private val dealerHit = RectF()
+
+    // jede gezeichnete Karte (in Zeichenreihenfolge, oben liegende zuletzt)
+    private class CardHit(val target: Target, val index: Int, val rect: RectF)
+
+    private val cardHits = ArrayList<CardHit>()
 
     private fun fill(c: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c }
     private fun stroke(c: Int, w: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -164,7 +172,13 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             override fun onDown(e: MotionEvent): Boolean = true
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                targetAt(e.x, e.y)?.let { onSelect?.invoke(it) }
+                val c = cardAt(e.x, e.y)
+                if (c != null) {
+                    onCardTap?.invoke(c.target, c.index)
+                    return true
+                }
+                val t = targetAt(e.x, e.y) ?: return true
+                if (t.isDealer) onDealerTap?.invoke() else onSeatTap?.invoke(t.seat)
                 return true
             }
 
@@ -204,35 +218,35 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         val m = max(26f * d, 0.07f * (feltR - feltL))
         spacing = if (n > 1) (feltR - feltL - 2 * m) / (n - 1) else (feltR - feltL) * 0.4f
         val sag = if (n > 2) min(arcA * 0.55f, 18f * d) else 0f
-        var c = (spacing * 0.70f).coerceIn(24f * d, 50f * d)
+        var c = (spacing * 0.72f).coerceIn(24f * d, 56f * d)
         var content = 0f
         while (true) {
-            dw = (c * 1.15f).coerceIn(34f * d, 54f * d)
+            dw = (c * 1.1f).coerceIn(32f * d, 54f * d)
             dh = dw * 1.4f
             val chh = c * 1.4f
-            val r = c * 0.36f
+            val r = c * 0.34f
             val size = (c * 0.36f).coerceIn(11f * d, 15f * d)
-            val dealerH = 12f * d + dh
-            val bandH = chh * 1.44f + 4f * d + 2 * r + 3f * d + 2.2f * size * 1.56f
+            val dealerH = dh
+            val bandH = chh * STACK + 4f * d + 2 * r + 3f * d + 2.2f * size * 1.56f
             content = (startY - feltTop) + 8f * d + dealerH + 14f * d + bandH + sag + arcA * 0.3f + 8f * d
             if (content <= feltBot - feltTop || c <= 22f * d) break
             c -= 1f * d
         }
         cw = c
         ch = c * 1.4f
-        spotR = max(11f * d, c * 0.36f)
+        spotR = max(11f * d, c * 0.34f)
         chipSize = (c * 0.36f).coerceIn(11f * d, 15f * d)
         val left = max(0f, (feltBot - feltTop) - content)
-        dealerTop = startY + 8f * d + left * 0.25f
-        dealerBottom = dealerTop + 12f * d + dh
-        val bandTop = dealerBottom + 14f * d + left * 0.40f
+        dealerTop = startY + 8f * d + left * 0.2f
+        dealerBottom = dealerTop + dh
+        val bandTop = dealerBottom + 14f * d + left * 0.45f
         spots.clear()
         val half = (feltR - feltL) / 2f - m
         for (i in 0 until n) {
             val x = if (n == 1) cx else feltR - m - i * (feltR - feltL - 2 * m) / (n - 1)
             val u = if (half > 0) (x - cx) / half else 0f
             val off = sag * (1f - u * u)
-            spots += PointF(x, bandTop + ch * 1.44f + 4f * d + spotR + off)
+            spots += PointF(x, bandTop + ch * STACK + 4f * d + spotR + off)
         }
     }
 
@@ -246,19 +260,13 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         canvas.drawRect(0f, 0f, w, h, bgPaint)
         layoutFelt(w, h)
         hits.clear()
+        cardHits.clear()
         dealerHit.setEmpty()
 
         drawFelt(canvas)
-        // oben: Anleitung, darunter klein die Hausregeln
-        var y = drawGuide(canvas, g, feltTop + 10f * d, max(56f * d, 0.26f * h))
-        if (h > 360f * d) {
-            val rules = if (english) "BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON 17" else "BLACKJACK ZAHLT 3 ZU 2 · DEALER STEHT AUF 17"
-            printPaint.textSize = 9.5f * d
-            while (printPaint.measureText(rules) > w - 30f * d && printPaint.textSize > 7f * d) printPaint.textSize -= 0.5f * d
-            canvas.drawText(rules, cx, y + 14f * d, printPaint)
-            y += 18f * d
-        }
-        layoutSeats(g.seats, y)
+        // oben die Anleitung (kompakt), dann Dealer und Plätze
+        val y = drawGuide(canvas, g, feltTop + 8f * d, max(52f * d, 0.2f * h))
+        layoutSeats(g.seats, y - 2f * d)
         drawDealer(canvas, g)
         val tips = g.tips()
         // erst alle Karten, dann alle Schilder (damit keine Nachbarkarte ein Schild verdeckt)
@@ -307,7 +315,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
     private fun drawGuide(canvas: Canvas, g: PlayGame, top: Float, maxH: Float): Float {
         val guide = PlayGuide.of(g, english, unitFr, voice)
         val boxW = min(width - 32f * d, 420f * d)
-        val pad = 8f * d
+        val pad = 7f * d
         val tw = (boxW - 2 * pad).toInt().coerceAtLeast(10)
 
         val toneColor = when (guide.tone) {
@@ -319,10 +327,11 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             GuideTone.MOVE -> guide.move?.let { moveColor(it).first } ?: Color.rgb(255, 205, 70)
             GuideTone.DEALER -> Color.rgb(100, 190, 245)
             GuideTone.RESULT -> Color.rgb(230, 180, 80)
+            GuideTone.SHUFFLE -> Color.rgb(230, 90, 90)
         }
         guideStep.color = toneColor
-        var mainSize = 16f * d
-        var hintSize = 12f * d
+        var mainSize = 15f * d
+        var hintSize = 11.5f * d
         var withHint = guide.hint != null
         lateinit var mainL: StaticLayout
         var hintL: StaticLayout? = null
@@ -332,7 +341,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             guideMain.textSize = mainSize
             guideHint.textSize = hintSize
             mainL = textLayout(guide.main, guideMain, tw, 2)
-            hintL = if (withHint) textLayout(guide.hint!!, guideHint, tw, 2) else null
+            hintL = if (withHint) textLayout(guide.hint!!, guideHint, tw, 1) else null
             total = 2 * pad + guideStep.textSize * 1.3f + 3f * d + mainL.height + (hintL?.let { it.height + 4f * d } ?: 0f)
             if (total <= maxH) break
             if (mainSize > 13f * d) {
@@ -450,9 +459,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
     /** Dealer: Karten in der Mitte, rechts daneben Wert/Zug und Versicherung. */
     private fun drawDealer(canvas: Canvas, g: PlayGame) {
-        printPaint.textSize = 10f * d
-        canvas.drawText("DEALER", cx, dealerTop + 7f * d, printPaint)
-        val cardsTop = dealerTop + 12f * d
+        val cardsTop = dealerTop
         val n = g.dealer.size
         val step = dw * 0.62f
         val slots = if (g.target.isDealer) n + 1 else max(n, 1)
@@ -460,8 +467,15 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         val x0 = cx - totalW / 2f
         val area = RectF(x0, cardsTop, x0 + totalW, cardsTop + dh)
         for ((i, r) in g.dealer.withIndex()) {
-            drawCard(canvas, RectF(x0 + i * step, cardsTop, x0 + i * step + dw, cardsTop + dh), r)
+            val rc = RectF(x0 + i * step, cardsTop, x0 + i * step + dw, cardsTop + dh)
+            drawCard(canvas, rc, r)
+            cardHits += CardHit(Target.Dealer, i, rc)
         }
+        // "DEALER" links neben den Karten
+        printPaint.textSize = 10f * d
+        printPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("DEALER", area.left - 10f * d, area.centerY() + 3.5f * d, printPaint)
+        printPaint.textAlign = Paint.Align.CENTER
         if (g.target.isDealer) {
             drawPlaceholder(canvas, RectF(x0 + n * step, cardsTop, x0 + n * step + dw, cardsTop + dh))
             drawSelection(canvas, area)
@@ -511,7 +525,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             }
             right = chipLeft + min(widest, maxW)
         }
-        dealerHit.set(area.left - cw, dealerTop - 4f * d, max(area.right + cw, right), area.bottom + 6f * d)
+        dealerHit.set(area.left - cw * 1.5f, dealerTop - 4f * d, max(area.right + cw, right), area.bottom + 6f * d)
     }
 
     private fun handScale(m: Int) = when {
@@ -541,7 +555,7 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
         }
 
         val sel = g.target
-        val stackH = ch * 1.44f
+        val stackH = ch * STACK
         for ((hi, hand) in hands.withIndex()) {
             val w = cw * scale
             val hgt = ch * scale
@@ -551,14 +565,17 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
             val k = max(1, hand.cards.size + if (isSel) 1 else 0)
             // Stapel wächst nach oben und zur Tischmitte (am Rand nichts abgeschnitten)
             val sgn = if (ax < cx - 1f || g.seats == 1) 1f else -1f
-            val oy = if (k > 1) min(hgt * 0.22f, (stackH - hgt) / (k - 1)) else 0f
-            val ox = sgn * w * 0.30f * (oy / (hgt * 0.22f))
+            val oy = if (k > 1) min(hgt * 0.30f, (stackH - hgt) / (k - 1)) else 0f
+            val ox = sgn * w * 0.28f * (oy / (hgt * 0.30f))
             val rects = (0 until k).map { j ->
                 val x = ax + j * ox
                 val y = ay - j * oy
                 RectF(x - w / 2, y - hgt / 2, x + w / 2, y + hgt / 2)
             }
-            for ((i, r) in hand.cards.withIndex()) drawCard(canvas, rects[i], r, cornerRight = sgn < 0)
+            for ((i, r) in hand.cards.withIndex()) {
+                drawCard(canvas, rects[i], r, cornerRight = sgn < 0)
+                cardHits += CardHit(Target(s, hi), i, rects[i])
+            }
             val area = RectF(rects.first())
             for (r in rects) area.union(r)
             if (isSel) {
@@ -611,6 +628,9 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
 
     companion object {
         private const val PULSE_MS = 2200L
+
+        /** Platz für den Kartenstapel eines Platzes, in Kartenhöhen (zeigt ~4 Karten gut lesbar). */
+        private const val STACK = 1.9f
     }
 
     private fun moveColor(m: Move): Pair<Int, Boolean> = when (m) {
@@ -630,6 +650,16 @@ class PlayTableView(context: Context, attrs: AttributeSet?) : View(context, attr
     }
 
     // ------------------------------------------------------------------ Antippen
+
+    /** Oberste Karte unter dem Finger (etwas grosszügig). */
+    private fun cardAt(x: Float, y: Float): CardHit? {
+        val slack = 3f * d
+        for (i in cardHits.indices.reversed()) {
+            val r = cardHits[i].rect
+            if (x >= r.left - slack && x <= r.right + slack && y >= r.top - slack && y <= r.bottom + slack) return cardHits[i]
+        }
+        return null
+    }
 
     private fun targetAt(x: Float, y: Float): Target? {
         if (game == null) return null

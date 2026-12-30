@@ -1,36 +1,105 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Tisch oben (mit Anleitung), Zählstand, Karten-Tastatur und Knöpfe unten -->
+<!--
+  Oben: Shoe-Balken (Schneidkarte) und Symbole. Darunter optional das Kamerabild, dann der Tisch
+  mit Anleitung. Unten: Zählstand, grosse Kartentasten, Aktionen mit Text.
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootColumn"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
     android:orientation="vertical">
 
-    <!-- Tisch: gut die Hälfte des Bildschirms; der Rest gehört grossen Tasten -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="4dp">
+
+        <ch.suarez.bjzaehler.ShoeBar
+            android:id="@+id/shoeBar"
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:contentDescription="Shoe und Schneidkarte" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnVoice"
+            style="@style/TopIcon"
+            android:contentDescription="Spracheingabe ein oder aus"
+            android:text="🎤" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCamera"
+            style="@style/TopIcon"
+            android:contentDescription="Kamera ein oder aus"
+            android:text="📷" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnBet"
+            style="@style/TopIcon"
+            android:contentDescription="Einsatz-Tabelle"
+            android:text="💰" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnShoe"
+            style="@style/TopIcon"
+            android:contentDescription="Neu mischen"
+            android:text="⟲" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSettings"
+            style="@style/TopIcon"
+            android:contentDescription="Einstellungen"
+            android:text="⚙" />
+    </LinearLayout>
+
+    <!-- Kamerabild (nur wenn eingeschaltet) -->
     <FrameLayout
+        android:id="@+id/cameraBox"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="0.58">
+        android:layout_marginHorizontal="6dp"
+        android:layout_weight="0"
+        android:background="@drawable/bg_panel"
+        android:visibility="gone">
+
+        <androidx.camera.view.PreviewView
+            android:id="@+id/previewView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Kamerabild" />
+
+        <ch.suarez.bjzaehler.CameraOverlay
+            android:id="@+id/cameraOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/tableBox"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="0.6">
 
         <ch.suarez.bjzaehler.PlayTableView
             android:id="@+id/playTable"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="Blackjack-Tisch. Leeren Platz antippen: spielt oder frei. Platz mit Karten antippen: auswählen." />
+            android:contentDescription="Blackjack-Tisch. Karte antippen: ändern. Platz antippen: spielt oder frei, mit Karten: nächste Karte dorthin." />
 
-        <!-- Rückmeldung der Spracheingabe -->
+        <!-- Rückmeldungen (Sprache, Kamera, geänderte Tipps) -->
         <TextView
             android:id="@+id/voiceText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="10dp"
             android:layout_marginHorizontal="14dp"
-            android:gravity="center"
+            android:layout_marginBottom="10dp"
+            android:accessibilityLiveRegion="polite"
             android:background="@drawable/bg_voice"
+            android:gravity="center"
             android:paddingHorizontal="10dp"
             android:paddingVertical="5dp"
-            android:accessibilityLiveRegion="polite"
             android:textColor="@color/text"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -38,9 +107,10 @@
     </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/bottomPanel"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="0.42"
+        android:layout_weight="0.4"
         android:orientation="vertical"
         android:paddingHorizontal="6dp"
         android:paddingTop="6dp"
@@ -87,7 +157,7 @@
                         android:includeFontPadding="false"
                         android:text="0"
                         android:textColor="@color/text"
-                        android:textSize="38sp"
+                        android:textSize="34sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -114,7 +184,7 @@
                         android:includeFontPadding="false"
                         android:text="0,0"
                         android:textColor="@color/text"
-                        android:textSize="38sp"
+                        android:textSize="34sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
@@ -180,11 +250,6 @@
                 style="@style/MainKey"
                 android:contentDescription="Sechs"
                 android:text="6" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSplit"
-                style="@style/MainAction"
-                android:contentDescription="Teilen"
-                android:text="Split" />
         </LinearLayout>
 
         <LinearLayout style="@style/KeyRow">
@@ -207,56 +272,40 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/k10"
                 style="@style/MainKey"
-                android:contentDescription="Zehn oder Bild"
-                android:text="10/B" />
+                android:contentDescription="Zehn, Bube, Dame oder König"
+                android:text="10" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/kA"
                 style="@style/MainKey"
                 android:contentDescription="Ass"
                 android:text="A" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnNext"
-                style="@style/MainAction"
-                android:contentDescription="Weiter zum nächsten Platz"
-                android:text="➜" />
         </LinearLayout>
 
         <LinearLayout
             style="@style/KeyRow"
-            android:layout_weight="0.85"
-            android:layout_marginTop="2dp">
+            android:layout_marginTop="2dp"
+            android:layout_weight="0.8">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnVoice"
-                style="@style/MainButton"
-                android:contentDescription="Spracheingabe ein oder aus"
-                android:text="🎤" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnBet"
-                style="@style/MainButton"
-                android:contentDescription="Einsatz-Tabelle"
-                android:text="💰" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnUndo"
-                style="@style/MainButton"
-                android:contentDescription="Letzte Karte zurücknehmen"
-                android:text="↶" />
+                style="@style/MainAction"
+                android:contentDescription="Letzten Schritt zurücknehmen"
+                android:text="↶ Zurück" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSplit"
+                style="@style/MainAction"
+                android:contentDescription="Paar teilen"
+                android:text="Split" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnNext"
+                style="@style/MainAction"
+                android:contentDescription="Weiter zum nächsten Platz"
+                android:text="Weiter ➜" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRound"
-                style="@style/MainButton"
+                style="@style/MainAction"
                 android:contentDescription="Neue Runde"
-                android:text="⏭" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShoe"
-                style="@style/MainButton"
-                android:contentDescription="Neuer Shoe"
-                android:text="⟲" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSettings"
-                style="@style/MainButton"
-                android:contentDescription="Einstellungen"
-                android:text="⚙" />
+                android:text="Neue Runde" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

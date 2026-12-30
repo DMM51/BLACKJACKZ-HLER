@@ -1,6 +1,6 @@
 # BJ Zähler – Blackjack-Trainer (Android)
 
-Ein Blackjack-Tisch auf dem Handy zum Üben von Kartenzählen (Hi-Lo) und Basic Strategy. Die Karten gibst du selbst ein. Die App zählt mit, zeigt Score (Running Count) und realen Score (True Count) an und sagt jedem Spieler, was er tun muss. Ohne Kamera, ohne Internet.
+Ein Blackjack-Tisch auf dem Handy zum Üben von Kartenzählen (Hi-Lo) und Basic Strategy. Karten tippen, sagen oder von der Kamera erkennen lassen. Die App zählt mit, zeigt Score (Running Count) und realen Score (True Count) an und sagt jedem Spieler, was er tun muss.
 
 > Für Training und Heimspiele mit Freunden.
 
@@ -10,37 +10,45 @@ Ein Blackjack-Tisch auf dem Handy zum Üben von Kartenzählen (Hi-Lo) und Basic 
 Den Link auf dem Handy öffnen und die Datei installieren. Beim ersten Mal fragt Android, ob Installationen aus dieser Quelle erlaubt sind. Neue Versionen lassen sich über die alte installieren, der Spielstand bleibt erhalten.
 
 ## So spielst du
-1. Unter ⚙ die **Anzahl Plätze** (1–7), die **Decks** und den **Grundeinsatz** (1 Einheit, z. B. 5 Fr.) wählen.
-2. Die **Anleitung oben auf dem Tisch** sagt immer, was jetzt dran ist (darunter der Dealer, dann die Plätze im flachen Bogen):
+1. Unter ⚙ die **Anzahl Plätze** (1–7), die **Decks**, die **Schneidkarte** und den **Grundeinsatz** (1 Einheit, z. B. 5 Fr.) wählen.
+2. Die **Anleitung oben auf dem Tisch** sagt immer, was jetzt dran ist:
    1. **Einsatz:** «Wenig setzen» (Minimum) oder «Mehr setzen: 3 × 5 Fr. = 15 Fr.», je nach realem Score.
-   2. **Austeilen:** für welchen Platz die nächste Karte eingegeben wird. Die Auswahl springt selbst weiter wie im Casino: jeder Platz, Dealer (offene Karte), jeder Platz die zweite.
+   2. **Austeilen:** für welchen Platz die nächste Karte ist. Die Auswahl springt selbst weiter wie im Casino: jeder Platz, Dealer (offene Karte), jeder Platz die zweite.
    3. **Versicherung:** nur wenn der Dealer ein Ass zeigt, nehmen oder nicht (ab realem Score +3).
    4. **Jeder Platz spielt:** Ziehen, Stehen, Verdoppeln oder Splitten, mit Hand («Hart 16 gegen 10») und dem nächsten Schritt.
    5. **Dealer:** zweite Karte aufdecken, ziehen bis 17.
    6. **Abrechnen:** gewonnen (1 zu 1), Blackjack (3 zu 2), unentschieden oder verloren, und der Einsatz für die nächste Runde.
-3. Karten eingeben: auf der Tastatur drücken (2–9, 10/B, A) **oder ansagen** (🎤). Die Karte geht an den gelb markierten Platz und zählt sofort.
+3. Karten eingeben – drei Wege, alle zählen gleich und gehen der Reihe nach an die Plätze:
+   - **Tippen:** grosse Tasten 2–9, 10 (auch Bube, Dame, König) und A.
+   - **Sagen** 🎤: «sieben», «Bube», «Ass» … Die Karten zählen schon während du sprichst.
+   - **Kamera** 📷 (zuschaltbar): Das Kamerabild erscheint oben, erkannte Karten bekommen einen Rahmen (grün = gezählt) und werden automatisch eingetragen.
+
+| Oben | Funktion |
+|---|---|
+| Balken | Shoe: wie viel ausgeteilt ist, gelber Strich = Schneidkarte, «Schneidkarte in 42 Karten» |
+| 🎤 | Spracheingabe ein/aus |
+| 📷 | Kamera ein/aus |
+| 💰 | Einsatz-Tabelle (auch: Zählstand antippen) |
+| ⟲ | Neu mischen (Score 0) |
+| ⚙ | Decks, Schneidkarte, Plätze, Grundeinsatz, Tipps |
+
+| Unten | Funktion |
+|---|---|
+| ↶ Zurück | letzten Schritt zurücknehmen (Karte, Split, Korrektur, ganze Runde) |
+| Split | Paar teilen (rechte Hand zuerst) |
+| Weiter ➜ | Spieler steht → nächster Platz |
+| Neue Runde | Tisch abräumen, Score bleibt; nach der Schneidkarte: neu mischen |
+
+## Korrigieren
+- **Falsche Karte antippen** → richtigen Wert antippen (fertig) oder 🗑 löschen. Nur diese Karte ändert sich, nichts springt weiter. Bei eingeschalteter Spracheingabe kannst du den richtigen Wert auch sagen.
+- **Leeren Platz antippen:** spielt mit (gold) oder frei (gestrichelt).
+- **Platz mit Karten antippen** (oder lange drücken): die nächste Karte geht dorthin, z. B. wenn eine Karte fehlt.
 
 ## Spracheingabe 🎤
-🎤 antippen (der Knopf wird gelb), dann einfach die Karten sagen: «sieben», «zehn», «Bube», «Dame», «König», «Ass». Mehrere hintereinander gehen auch («sieben acht zehn»). Für das Ass geht «Ass» oder «eins». Macht die Erkennung aus «neun, zehn» ein «neunzehn» (19), zählt die App trotzdem richtig 9 und 10. Oben rechts steht kurz, was gehört und was gezählt wurde. Die Karten gehen der Reihe nach an die spielenden Plätze, dann an den Dealer, dann die zweite Runde, wie beim Tippen. Alles andere (➜, Split, ⏭ …) bleibt per Knopf.
+Die Karten zählen, während du sprichst: Jede Karte ist sofort da, die zuletzt gesagte nach einer kurzen Pause. Am Ende des Satzes gleicht die App mit dem Endergebnis ab und korrigiert selbst, falls sich etwas geändert hat (z. B. «neun, zehn», das die Erkennung zuerst als «neunzehn» schreibt). Für das Ass geht «Ass» oder «eins». Alles andere (Weiter, Split, Neue Runde) bleibt per Knopf. Solange die Spracheingabe an ist, ist der Medienton stumm.
 
-Die App hört zu, bis 🎤 wieder angetippt wird. Solange sie zuhört, ist der Medienton stumm, sonst piept Android bei jedem Satz. Sie nutzt die Spracherkennung des Handys und probiert selbst mehrere Wege durch (online, jeden installierten Erkennungsdienst, offline); der funktionierende wird gemerkt. Geht keiner, zeigt sie die Fehlercodes an.
-
-## Plätze
-- **Leeren Platz kurz antippen:** spielt mit (gold) oder frei (gestrichelt).
-- **Platz mit Karten antippen:** öffnet «Platz N korrigieren». Dort nur die Karten dieses Platzes ändern: Karte antippen, dann den richtigen Wert drücken (oder sagen), 🗑 löscht sie, «+» legt eine dazu. Die Reihenfolge und die anderen Plätze bleiben, wie sie sind; ↶ nimmt auch Korrekturen zurück. «Hier weiter» macht den Platz zum aktuellen. Den Dealer korrigiert man genauso.
-- **Platz lange drücken:** direkt auswählen (die nächste Karte geht dorthin).
-- **Split:** Die rechte Hand bekommt zuerst ihre zweite Karte, dann die linke. Danach spielt der Spieler zuerst rechts, dann links.
-
-| Knopf | Funktion |
-|---|---|
-| Split | Paar in zwei Hände teilen |
-| ➜ | Weiter zum nächsten Platz (Spieler steht) |
-| 🎤 | Spracheingabe ein/aus |
-| 💰 | Einsatz-Tabelle (auch: Zählstand antippen) |
-| ↶ | Schritt zurück (Karte, Split oder ganze Runde) |
-| ⏭ | Neue Runde, der Zählstand bleibt |
-| ⟲ | Neuer Shoe nach dem Mischen (Zählstand 0) |
-| ⚙ | Decks, Plätze, Grundeinsatz, Tipps |
+## Schneidkarte
+Die Schneidkarte bestimmt, wie viel vom Shoe ausgeteilt wird, bevor neu gemischt wird (½, ⅔, ¾ oder ⅚). Für einzelne Casinos gibt es keine veröffentlichten Werte; in Europa ist meist ½ bis ⅔ üblich, in den USA ⅔ bis ¾. Grundeinstellung: ⅔. Ist sie erreicht, wird der Balken rot, die Anleitung sagt «letzte Runde», und nach «Neue Runde» fragt die App, ob neu gemischt wird. Steht am Tisch eine Mischmaschine statt einer Schneidkarte, bringt Zählen nichts.
 
 ## Tipps
 Unter jedem Platz steht der richtige Zug: **Ziehen, Stehen, Verdoppeln, Splitten**. Zeigt der Dealer ein Ass, kommt die **Versicherung** dazu. Die Tipps werden nach jeder Karte mit dem neuen realen Score neu berechnet. Kippt ein Tipp, weil ein anderer Spieler gezogen hat (z. B. 16 gegen 10: von Stehen auf Ziehen), blinkt das Schild kurz, und oben steht «Score geändert → Platz 1: ZIEHEN». In ⚙:
@@ -66,7 +74,9 @@ Basic Strategy für 4–8 Decks: Der Dealer steht auf Soft 17, Verdoppeln nach S
 ## Projektaufbau
 - `core/PlayGame.kt` – Tisch, Plätze, Hände, Austeil-Reihenfolge, Split, Rückgängig, Ergebnis
 - `core/PlayGuide.kt` – Anleitung: was der Spieler jetzt tun muss
-- `core/VoiceParser.kt`, `VoiceInput.kt` – Spracheingabe (Wörter → Karten, Android-Spracherkennung)
+- `core/VoiceParser.kt`, `core/VoiceStream.kt`, `VoiceInput.kt` – Spracheingabe (Wörter → Karten, sofort beim Sprechen)
+- `CameraInput.kt`, `CameraOverlay.kt`, `CardDetector.kt`, `core/CardFinder.kt`, `core/TableTracker.kt` – Kamera (ganze Karten finden, KI-Lesehilfe, verfolgen)
+- `ShoeBar.kt` – Shoe-Balken mit Schneidkarte
 - `core/Strategy.kt` – Basic Strategy und Abweichungen
 - `core/CardCounter.kt` – Hi-Lo: Score, realer Score, Restdecks, Einsatz, Vorteil
 - `MainActivity.kt`, `PlayTableView.kt` – Bildschirm, Tisch, Tastatur, Einstellungen

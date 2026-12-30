@@ -408,3 +408,74 @@ class TipWatchTest {
         assertTrue(w.update(g).isEmpty()) // nichts Neues
     }
 }
+
+class CutCardTest {
+
+    @Test
+    fun cutCardEndsTheShoe() {
+        val g = PlayGame(seats = 1, decks = 1)
+        g.cutFraction = 0.5 // halber Shoe: 26 Karten
+        assertEquals(26, g.cutCards)
+        repeat(24) { g.counter.addRank(Rank.EIGHT, false) }
+        assertEquals(2, g.cardsToCut)
+        assertFalse(g.cutReached)
+        listOf(Rank.TEN, Rank.NINE, Rank.SEVEN, Rank.EIGHT).forEach { g.add(it) } // 28 Karten
+        assertTrue(g.cutReached)
+        assertTrue(PlayGuide.of(g).hint!!.contains("Schneidkarte"))
+        g.newRound()
+        val s = PlayGuide.of(g)
+        assertEquals("NEU MISCHEN", s.step)
+        g.newShoe()
+        assertFalse(g.cutReached)
+        assertEquals("1 · EINSATZ", PlayGuide.of(g).step)
+    }
+
+    @Test
+    fun cutSavedAndReplaceById() {
+        val g = PlayGame(seats = 2)
+        g.cutFraction = 0.75
+        val id = g.add(Rank.FIVE)
+        g.add(Rank.SIX)
+        assertTrue(g.replaceById(id, Rank.KING))
+        assertEquals(listOf(Rank.KING), g.hands(0)[0].cards)
+        val h = PlayGame()
+        h.restore(g.serialize())
+        assertTrue(kotlin.math.abs(h.cutFraction - 0.75) < 1e-9)
+    }
+}
+
+class VoiceStreamTest {
+
+    @Test
+    fun countsWhileSpeaking() {
+        val v = VoiceStream()
+        assertEquals(VoiceStream.Step.NONE, v.partial("sieben")) // letzte Karte noch offen
+        assertEquals(VoiceStream.Step(0, listOf(Rank.SEVEN)), v.partial("sieben acht"))
+        assertEquals(VoiceStream.Step(0, listOf(Rank.EIGHT)), v.partial("sieben acht neun"))
+        assertEquals(VoiceStream.Step(0, listOf(Rank.NINE)), v.flush()) // kurze Pause
+        // Endergebnis bestätigt alles
+        assertEquals(VoiceStream.Step.NONE, v.final("sieben acht neun"))
+    }
+
+    @Test
+    fun teenCorrectedAtTheEnd() {
+        val v = VoiceStream()
+        v.partial("neun")
+        assertEquals(VoiceStream.Step(0, listOf(Rank.NINE)), v.flush())
+        // aus "neun" wird "neunzehn" = 9 und 10: die 9 bleibt, die 10 kommt dazu
+        assertEquals(VoiceStream.Step.NONE, v.partial("neunzehn"))
+        assertEquals(VoiceStream.Step(0, listOf(Rank.TEN)), v.final("neunzehn"))
+    }
+
+    @Test
+    fun wrongGuessIsUndone() {
+        val v = VoiceStream()
+        v.partial("eins")
+        assertEquals(VoiceStream.Step(0, listOf(Rank.ACE)), v.flush())
+        v.partial("zehn") // war doch "zehn"
+        assertEquals(VoiceStream.Step(1, listOf(Rank.TEN)), v.final("zehn"))
+        // Zwischenergebnis ändert eine frühere Karte
+        v.partial("sieben acht neun")
+        assertEquals(VoiceStream.Step(1, listOf(Rank.NINE)), v.partial("sieben neun zehn"))
+    }
+}

@@ -1,7 +1,7 @@
 package ch.suarez.bjzaehler.core
 
 /** Art des Schritts (für die Farbe in der Anzeige). */
-enum class GuideTone { BET_LOW, BET_HIGH, DEAL, INSURANCE_YES, INSURANCE_NO, MOVE, DEALER, RESULT }
+enum class GuideTone { BET_LOW, BET_HIGH, DEAL, INSURANCE_YES, INSURANCE_NO, MOVE, DEALER, RESULT, SHUFFLE }
 
 /**
  * Was der Spieler jetzt tun muss.
@@ -32,7 +32,11 @@ object PlayGuide {
      * @param voice  Spracheingabe aktiv: Karten werden gesagt statt eingegeben
      */
     fun of(g: PlayGame, en: Boolean = false, unitFr: Int = 0, voice: Boolean = false): Guide {
-        val gd = build(g, en, unitFr)
+        var gd = build(g, en, unitFr)
+        // Schneidkarte gekommen: laufende Runde ist die letzte vor dem Mischen
+        if (g.cutReached && !g.isTableEmpty && gd.tone != GuideTone.RESULT) {
+            gd = gd.copy(hint = listOfNotNull(gd.hint, "Schneidkarte da: letzte Runde").joinToString(" · "))
+        }
         if (!voice) return gd
         return gd.copy(main = spoken(gd.main), hint = gd.hint?.let { spoken(it) })
     }
@@ -45,6 +49,11 @@ object PlayGuide {
         val tc = c.trueCount
         val units = c.betUnits
         val tcText = "Realer Score ${Fmt.signed1(tc)}"
+
+        // Schneidkarte war da: neu mischen statt setzen
+        if (g.isTableEmpty && g.cutReached) {
+            return Guide("NEU MISCHEN", "Schneidkarte war da: neu mischen (⟲)", "Danach fängt der Score wieder bei 0 an", GuideTone.SHUFFLE)
+        }
 
         // 1 · Einsatz
         if (g.isTableEmpty) {
@@ -120,7 +129,11 @@ object PlayGuide {
 
     private fun result(g: PlayGame, unitFr: Int): Guide {
         val tips = g.tips().filter { it.outcome != null }
-        val next = "⏭ neue Runde · nächster Einsatz: ${betText(g.counter.betUnits, unitFr)}"
+        val next = if (g.cutReached) {
+            "Schneidkarte war da: ⏭ und dann neu mischen (⟲)"
+        } else {
+            "⏭ neue Runde · nächster Einsatz: ${betText(g.counter.betUnits, unitFr)}"
+        }
         if (tips.size == 1) {
             val main = when (tips[0].outcome!!) {
                 Outcome.BLACKJACK -> "Blackjack – Gewinn 3 zu 2"

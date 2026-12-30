@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eine Karte ändern: richtigen Wert antippen (fertig) oder löschen -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="16dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="16dp">
+
+    <TextView
+        android:id="@+id/fixTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="@color/text"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="10dp"
+        android:text="Richtigen Wert antippen"
+        android:textColor="@color/muted"
+        android:textSize="14sp" />
+
+    <LinearLayout style="@style/BtnRow">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f2"
+                style="@style/BJKey"
+                android:contentDescription="Zwei"
+                android:text="2" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f3"
+                style="@style/BJKey"
+                android:contentDescription="Drei"
+                android:text="3" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f4"
+                style="@style/BJKey"
+                android:contentDescription="Vier"
+                android:text="4" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f5"
+                style="@style/BJKey"
+                android:contentDescription="Fünf"
+                android:text="5" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f6"
+                style="@style/BJKey"
+                android:contentDescription="Sechs"
+                android:text="6" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/BtnRow">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f7"
+                style="@style/BJKey"
+                android:contentDescription="Sieben"
+                android:text="7" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f8"
+                style="@style/BJKey"
+                android:contentDescription="Acht"
+                android:text="8" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f9"
+                style="@style/BJKey"
+                android:contentDescription="Neun"
+                android:text="9" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/f10"
+                style="@style/BJKey"
+                android:contentDescription="Zehn oder Bild"
+                android:text="10" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/fA"
+                style="@style/BJKey"
+                android:contentDescription="Ass"
+                android:text="A" />
+    </LinearLayout>
+
+    <LinearLayout
+        style="@style/BtnRow"
+        android:layout_marginTop="6dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFixDelete"
+            style="@style/BJAction"
+            android:text="🗑 Löschen" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFixCancel"
+            style="@style/BJAction"
+            android:text="Abbrechen" />
+    </LinearLayout>
+</LinearLayout>

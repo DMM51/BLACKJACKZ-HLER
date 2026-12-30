@@ -4,17 +4,23 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -24,25 +30,31 @@ import ch.suarez.bjzaehler.core.Fmt
 import ch.suarez.bjzaehler.core.PlayGame
 import ch.suarez.bjzaehler.core.PlayGuide
 import ch.suarez.bjzaehler.core.Rank
+import ch.suarez.bjzaehler.core.Readout
 import ch.suarez.bjzaehler.core.Target
 import ch.suarez.bjzaehler.core.TipWatch
 import ch.suarez.bjzaehler.core.VoiceParser
-import ch.suarez.bjzaehler.core.Readout
+import ch.suarez.bjzaehler.core.VoiceStream
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.math.abs
 
 /**
- * Blackjack-Tisch zum Selbst-Eingeben (ohne Kamera): Platz antippen, Karte drücken – sie zählt sofort.
- * Jede Hand bekommt ihren Tipp, und die Anleitung in der Tischmitte sagt, was jetzt zu tun ist.
+ * Blackjack-Tisch: Karten tippen, sagen (🎤) oder von der Kamera erkennen lassen (📷) – sie gehen
+ * der Reihe nach an die Plätze und zählen sofort. Jede Hand bekommt ihren Tipp, die Anleitung oben
+ * auf dem Tisch sagt, was jetzt zu tun ist. Falsche Karte: einfach antippen und richtig wählen.
  */
-class MainActivity : AppCompatActivity(), VoiceInput.Listener {
+class MainActivity : AppCompatActivity(), VoiceInput.Listener, CameraInput.Listener {
 
     private val prefs by lazy { getSharedPreferences("bj_zaehler", Context.MODE_PRIVATE) }
     private val game = PlayGame()
+    private val handler = Handler(Looper.getMainLooper())
 
     private lateinit var table: PlayTableView
+    private lateinit var shoeBar: ShoeBar
     private lateinit var runningText: TextView
     private lateinit var trueText: TextView
     private lateinit var decksText: TextView
@@ -51,26 +63,46 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
     private lateinit var btnSplit: MaterialButton
     private lateinit var btnNext: MaterialButton
     private lateinit var btnVoice: MaterialButton
+    private lateinit var btnCamera: MaterialButton
     private lateinit var voiceText: TextView
-    private lateinit var voice: VoiceInput
-    private var voiceTint: ColorStateList? = null
-    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var cameraBox: FrameLayout
+    private lateinit var tableBox: FrameLayout
+    private lateinit var bottomPanel: LinearLayout
+
+    private var tipsOnly = true
+    private var english = false
+    private var unitFr = 0 // Grundeinsatz in Franken, 0 = Einheiten
+
+    private val tipWatch = TipWatch()
+
+    /** Während Sprache/Kamera Karten verarbeiten, sammeln sie die Meldung selbst ein. */
+    private var quietNotice = false
+    private var lastNotice: String? = null
     private val hideVoiceText = Runnable { showVoiceIdle() }
 
+    // ---- Spracheingabe ----
+    private lateinit var voice: VoiceInput
+    private val stream = VoiceStream()
+    private val voiceDone = ArrayList<String>()
+    private val flushRunnable = Runnable { applyVoice(stream.flush()) }
     private val micPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startVoice() else toast("Ohne Mikrofon-Erlaubnis geht die Spracheingabe nicht")
         }
 
-    private val tipWatch = TipWatch()
+    // ---- Kamera ----
+    private var camera: CameraInput? = null
+    private var cameraWanted = false
+    private val camEntries = HashMap<Long, Long>() // Kamera-Karte → Eintrag im Zählstand
+    private val camPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startCamera() else toast("Ohne Kamera-Erlaubnis geht die Kamera nicht")
+        }
 
-    /** Während die Spracheingabe Karten verarbeitet, sammelt sie die Meldung selbst ein. */
-    private var quietNotice = false
-    private var lastNotice: String? = null
+    /** Ist das Fenster «Karte ändern» offen, gilt eine gesagte Karte dort. */
+    private var fixSink: ((Rank) -> Unit)? = null
 
-    private var tipsOnly = true
-    private var english = false
-    private var unitFr = 0 // Grundeinsatz in Franken, 0 = Einheiten
+    private var iconTint: ColorStateList? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +111,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         hideSystemBars()
 
         table = findViewById(R.id.playTable)
+        shoeBar = findViewById(R.id.shoeBar)
         runningText = findViewById(R.id.runningText)
         trueText = findViewById(R.id.trueText)
         decksText = findViewById(R.id.decksText)
@@ -87,14 +120,18 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         btnSplit = findViewById(R.id.btnSplit)
         btnNext = findViewById(R.id.btnNext)
         btnVoice = findViewById(R.id.btnVoice)
+        btnCamera = findViewById(R.id.btnCamera)
         voiceText = findViewById(R.id.voiceText)
+        cameraBox = findViewById(R.id.cameraBox)
+        tableBox = findViewById(R.id.tableBox)
+        bottomPanel = findViewById(R.id.bottomPanel)
+        iconTint = btnVoice.backgroundTintList
         voice = VoiceInput(this, this)
-        voiceTint = btnVoice.backgroundTintList
-        btnVoice.setOnClickListener { toggleVoice() }
 
         load()
         table.game = game
 
+        // Kartentasten
         val keys = mapOf(
             R.id.k2 to Rank.TWO, R.id.k3 to Rank.THREE, R.id.k4 to Rank.FOUR, R.id.k5 to Rank.FIVE,
             R.id.k6 to Rank.SIX, R.id.k7 to Rank.SEVEN, R.id.k8 to Rank.EIGHT, R.id.k9 to Rank.NINE,
@@ -107,44 +144,69 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
                 changed()
             }
         }
+        // "10" mit kleinem Hinweis, dass Bilder auch 10 sind
+        findViewById<MaterialButton>(R.id.k10).apply {
+            maxLines = 2
+            text = SpannableString("10\nB D K").apply {
+                setSpan(RelativeSizeSpan(0.42f), 3, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+
+        // Aktionen
+        findViewById<MaterialButton>(R.id.btnUndo).setOnClickListener {
+            if (game.undo()) changed() else toast("Nichts zum Zurücknehmen")
+        }
         btnSplit.setOnClickListener { if (game.split()) changed() }
         btnNext.setOnClickListener {
             game.next()
             changed()
         }
-        findViewById<MaterialButton>(R.id.btnBet).setOnClickListener { showBetTable() }
-        findViewById<View>(R.id.countPanel).setOnClickListener { showBetTable() }
-        findViewById<MaterialButton>(R.id.btnUndo).setOnClickListener {
-            if (game.undo()) changed() else toast("Nichts zum Zurücknehmen")
-        }
         findViewById<MaterialButton>(R.id.btnRound).setOnClickListener {
             game.newRound()
             changed()
-            toast("Neue Runde · Einsatz: ${PlayGuide.betText(game.counter.betUnits, unitFr)}")
+            if (game.cutReached) confirmNewShoe(cut = true) else toast("Neue Runde · Einsatz: ${PlayGuide.betText(game.counter.betUnits, unitFr)}")
         }
-        findViewById<MaterialButton>(R.id.btnShoe).setOnClickListener { confirmNewShoe() }
+
+        // Leiste oben
+        btnVoice.setOnClickListener { toggleVoice() }
+        btnCamera.setOnClickListener { toggleCamera() }
+        findViewById<MaterialButton>(R.id.btnBet).setOnClickListener { showBetTable() }
+        findViewById<View>(R.id.countPanel).setOnClickListener { showBetTable() }
+        findViewById<MaterialButton>(R.id.btnShoe).setOnClickListener { confirmNewShoe(cut = false) }
         findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener { showSettings() }
 
-        // kurz antippen: leerer Platz = spielt / frei, Platz mit Karten = nur diesen Platz korrigieren
-        table.onSelect = { t ->
-            when {
-                t.isDealer -> if (game.dealer.isNotEmpty()) showEdit(null) else game.select(t)
-                game.hasCards(t.seat) -> showEdit(t.seat)
-                else -> game.toggleSeat(t.seat)
+        // Tisch: Karte antippen = ändern; Platz = spielt/frei (mit Karten: nächste Karte dorthin)
+        table.onCardTap = { t, i -> showCardFix(t, i) }
+        table.onSeatTap = { s ->
+            if (game.hasCards(s)) {
+                game.select(Target(s))
+                showVoice("Nächste Karte → Platz ${s + 1}", 1800)
+            } else {
+                game.toggleSeat(s)
             }
             changed()
         }
-        // lange drücken: Platz auswählen, auch wenn er noch leer ist
+        table.onDealerTap = {
+            game.select(Target.Dealer)
+            changed()
+        }
         table.onSeatLongPress = { s ->
             game.select(Target(s))
+            showVoice("Nächste Karte → Platz ${s + 1}", 1800)
             changed()
         }
         changed(save = false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (cameraWanted && hasPermission(Manifest.permission.CAMERA)) startCamera()
+    }
+
     override fun onPause() {
         super.onPause()
         if (voice.running) voice.stop()
+        camera?.stop()
         save()
     }
 
@@ -152,6 +214,13 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         if (voice.running) voice.stop()
+        camera?.stop()
+    }
+
+    private fun hasPermission(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+
+    private fun setActive(b: MaterialButton, on: Boolean) {
+        b.backgroundTintList = if (on) ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent)) else iconTint
     }
 
     // ------------------------------------------------------------------ Spracheingabe
@@ -161,28 +230,24 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
             voice.stop()
             return
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            startVoice()
-        } else {
-            micPermission.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        if (hasPermission(Manifest.permission.RECORD_AUDIO)) startVoice() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private fun startVoice() {
         if (voice.start() && voice.running) {
-            showVoice("🎤 Sag die Karten: «sieben», «Bube», «Ass» …", 3500)
+            stream.reset()
+            voiceDone.clear()
+            showVoice("🎤 Sag die Karten: «sieben», «Bube», «Ass» …", 3000)
             changed(save = false)
         }
     }
 
     override fun onListening(on: Boolean) {
-        btnVoice.backgroundTintList = if (voice.running) {
-            ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent))
-        } else {
-            voiceTint
-        }
-        btnVoice.setTextColor(if (voice.running) android.graphics.Color.BLACK else ContextCompat.getColor(this, R.color.text))
+        setActive(btnVoice, voice.running)
         if (!voice.running) {
+            handler.removeCallbacks(flushRunnable)
+            stream.reset()
+            voiceDone.clear()
             voiceText.visibility = View.GONE
             changed(save = false)
         } else if (voiceText.visibility != View.VISIBLE) {
@@ -204,165 +269,163 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         }
     }
 
-    // ------------------------------------------------------------------ Korrigieren
-
-    /** Ist das Korrigieren-Fenster offen, gehen Karten (getippt oder gesagt) dorthin. */
-    private var editSink: ((Rank) -> Unit)? = null
-
-    private fun cardLabel(r: Rank) = if (r == Rank.ACE) "A" else r.points.toString()
-
-    /**
-     * Karten nur dieses Platzes (oder des Dealers, [seat] = null) ändern, löschen oder dazugeben.
-     * Die Reihenfolge und die anderen Plätze bleiben unberührt.
-     */
-    private fun showEdit(seat: Int?) {
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val v = layoutInflater.inflate(R.layout.edit_sheet, null)
-        val title = v.findViewById<TextView>(R.id.editTitle)
-        val hint = v.findViewById<TextView>(R.id.editHint)
-        val box = v.findViewById<LinearLayout>(R.id.editHands)
-        val btnDel = v.findViewById<MaterialButton>(R.id.btnEditDelete)
-        val accent = ContextCompat.getColor(this, R.color.accent)
-
-        fun targetOf(h: Int) = if (seat == null) Target.Dealer else Target(seat, h)
-        fun handCount() = if (seat == null) 1 else game.hands(seat).size
-
-        // Auswahl: Hand und Karte (-1 = neue Karte dazu); zuerst die letzte Karte
-        var selHand = if (seat != null && !game.target.isDealer && game.target.seat == seat) game.target.hand.coerceIn(0, handCount() - 1) else 0
-        var selIndex = game.cardsOf(targetOf(selHand)).lastIndex
-
-        lateinit var render: () -> Unit
-        fun cardButton(parent: LinearLayout, text: String, selected: Boolean, onClick: () -> Unit): MaterialButton =
-            (layoutInflater.inflate(R.layout.edit_card, parent, false) as MaterialButton).apply {
-                this.text = text
-                if (selected) {
-                    strokeColor = ColorStateList.valueOf(accent)
-                    strokeWidth = dp(3)
-                    backgroundTintList = ColorStateList.valueOf(android.graphics.Color.argb(70, 230, 180, 80))
-                }
-                contentDescription = if (text == "+") "Karte dazu" else "Karte $text${if (selected) ", ausgewählt" else ""}"
-                setOnClickListener { onClick() }
-            }
-
-        render = {
-            box.removeAllViews()
-            title.text = if (seat == null) "Dealer korrigieren" else "Platz ${seat + 1} korrigieren"
-            val n = handCount()
-            if (selHand >= n) {
-                selHand = n - 1
-                selIndex = -1
-            }
-            for (h in 0 until n) {
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                }
-                if (n > 1) {
-                    row.addView(
-                        TextView(this).apply {
-                            text = "Hand ${h + 1}"
-                            textSize = 14f
-                            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
-                            setPadding(0, 0, dp(8), 0)
-                        },
-                    )
-                }
-                val cards = game.cardsOf(targetOf(h))
-                for ((i, r) in cards.withIndex()) {
-                    row.addView(
-                        cardButton(row, cardLabel(r), selHand == h && selIndex == i) {
-                            selHand = h
-                            selIndex = i
-                            render()
-                        },
-                    )
-                }
-                row.addView(
-                    cardButton(row, "+", selHand == h && selIndex == -1) {
-                        selHand = h
-                        selIndex = -1
-                        render()
-                    },
-                )
-                box.addView(android.widget.HorizontalScrollView(this).apply { addView(row) })
-            }
-            btnDel.isEnabled = selIndex >= 0
-            hint.text = if (selIndex >= 0) {
-                "Ausgewählte Karte: richtigen Wert drücken oder löschen"
-            } else {
-                "Wert drücken: Karte kommt dazu"
-            }
-        }
-
-        fun applyRank(r: Rank) {
-            val t = targetOf(selHand)
-            if (selIndex >= 0) game.replaceCard(t, selIndex, r) else game.addCardTo(t, r)
-            changed()
-            render()
-        }
-
-        val keys = mapOf(
-            R.id.e2 to Rank.TWO, R.id.e3 to Rank.THREE, R.id.e4 to Rank.FOUR, R.id.e5 to Rank.FIVE,
-            R.id.e6 to Rank.SIX, R.id.e7 to Rank.SEVEN, R.id.e8 to Rank.EIGHT, R.id.e9 to Rank.NINE,
-            R.id.e10 to Rank.TEN, R.id.eA to Rank.ACE,
-        )
-        for ((id, r) in keys) {
-            v.findViewById<MaterialButton>(id).setOnClickListener { b ->
-                b.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                applyRank(r)
-            }
-        }
-        btnDel.setOnClickListener {
-            if (selIndex >= 0 && game.removeCard(targetOf(selHand), selIndex)) {
-                selIndex -= 1 // vorherige Karte auswählen (oder "+")
-                changed()
-                render()
-            }
-        }
-        v.findViewById<MaterialButton>(R.id.btnEditPlay).setOnClickListener {
-            game.select(targetOf(selHand))
-            changed()
-            sheet.dismiss()
-        }
-        v.findViewById<MaterialButton>(R.id.btnEditDone).setOnClickListener { sheet.dismiss() }
-
-        editSink = { applyRank(it) }
-        sheet.setOnDismissListener { editSink = null }
-        sheet.setContentView(v)
-        sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-        render()
-        sheet.show()
+    /** Während gesprochen wird: Karten sofort zählen (die letzte nach kurzer Pause). */
+    override fun onPartial(text: String) {
+        if (fixSink != null) return
+        handler.removeCallbacks(flushRunnable)
+        applyVoice(stream.partial(text))
+        if (stream.hasPending) handler.postDelayed(flushRunnable, FLUSH_MS)
     }
 
-    /** Erkannter Satz: nur Karten zählen (die erste Vermutung, in der Karten vorkommen). */
+    /** Satz fertig: Endergebnis gilt, Abweichungen werden korrigiert. */
     override fun onHeard(alternatives: List<String>) {
-        val heard = alternatives.firstOrNull { VoiceParser.parse(it).isNotEmpty() }
-        if (heard == null) {
-            showVoice("🎤 «${alternatives.first()}» ?", 1800)
+        handler.removeCallbacks(flushRunnable)
+        fixSink?.let { sink ->
+            val r = alternatives.asSequence().map { VoiceParser.parse(it) }.firstOrNull { it.isNotEmpty() }?.firstOrNull()
+            if (r != null) sink(r) else showVoice("🎤 «${alternatives.first()}» ?", 1800)
             return
         }
+        // beste Vermutung: die zum schon Gezählten passt, sonst die erste mit Karten
+        val so = stream.countedSoFar.toList()
+        val withCards = alternatives.filter { VoiceParser.parse(it).isNotEmpty() }
+        val heard = withCards.firstOrNull { VoiceParser.parse(it).take(so.size) == so } ?: withCards.firstOrNull()
+        if (heard == null && so.isEmpty()) {
+            showVoice("🎤 «${alternatives.first()}» ?", 1800)
+            stream.reset()
+            voiceDone.clear()
+            return
+        }
+        applyVoice(stream.final(heard ?: ""), heard ?: "")
+        voiceDone.clear()
+    }
+
+    private fun applyVoice(step: VoiceStream.Step, heard: String? = null) {
+        if (!step.isEmpty) {
+            quietNotice = true
+            try {
+                repeat(step.undo) { if (game.undo()) voiceDone.removeLastOrNull() }
+                for (r in step.add) {
+                    val t = game.target
+                    game.add(r)
+                    voiceDone += "${cardLabel(r)} → ${place(t)}"
+                }
+                changed()
+            } finally {
+                quietNotice = false
+            }
+        }
+        if (voiceDone.isEmpty()) return
+        val head = if (!heard.isNullOrEmpty()) "🎤 «${heard.take(40)}»\n" else "🎤 "
+        showVoice(head + voiceDone.takeLast(4).joinToString(" · ") + noticeLine(), 3000)
+    }
+
+    // ------------------------------------------------------------------ Kamera
+
+    private fun toggleCamera() {
+        if (camera?.isRunning == true) {
+            cameraWanted = false
+            stopCamera()
+            save()
+            return
+        }
+        if (hasPermission(Manifest.permission.CAMERA)) startCamera() else camPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun startCamera() {
+        showCameraBox(true)
+        val c = camera ?: CameraInput(this, findViewById<PreviewView>(R.id.previewView), findViewById(R.id.cameraOverlay), this)
+            .also { camera = it }
+        c.start()
+        cameraWanted = true
+        setActive(btnCamera, true)
+        save()
+    }
+
+    private fun stopCamera() {
+        camera?.stop()
+        showCameraBox(false)
+        setActive(btnCamera, false)
+    }
+
+    /** Kamerabild oben einblenden: Tisch und Tasten rücken zusammen. */
+    private fun showCameraBox(on: Boolean) {
+        fun weight(v: View, w: Float) {
+            (v.layoutParams as LinearLayout.LayoutParams).weight = w
+            v.requestLayout()
+        }
+        cameraBox.visibility = if (on) View.VISIBLE else View.GONE
+        weight(cameraBox, if (on) 0.30f else 0f)
+        weight(tableBox, if (on) 0.36f else 0.6f)
+        weight(bottomPanel, if (on) 0.34f else 0.4f)
+    }
+
+    override fun onCameraCard(key: Long, rank: Rank) {
         quietNotice = true
+        val t = game.target
         try {
-            // Korrigieren-Fenster offen: gesagte Karte gilt dort
-            editSink?.let { sink ->
-                val rs = VoiceParser.parse(heard)
-                rs.forEach { sink(it) }
-                showVoice("🎤 «${heard.take(40)}»\n" + rs.joinToString(" · ") { cardLabel(it) } + " (Korrektur)" + noticeLine(), 3500)
-                return
-            }
-            val done = ArrayList<String>()
-            for (r in VoiceParser.parse(heard)) {
-                val t = game.target
-                game.add(r)
-                done += "${if (r == Rank.ACE) "A" else r.points.toString()} → ${place(t)}"
-            }
+            camEntries[key] = game.add(rank)
             changed()
-            // oben: was die Erkennung gehört hat, darunter: was gezählt wurde (und ggf. geänderte Tipps)
-            showVoice("🎤 «${heard.take(40)}»\n" + done.joinToString(" · ") + noticeLine(), 3500)
         } finally {
             quietNotice = false
         }
+        showVoice("📷 ${cardLabel(rank)} → ${place(t)}" + noticeLine(), 2500)
     }
+
+    override fun onCameraCorrected(key: Long, rank: Rank) {
+        val id = camEntries[key] ?: return
+        if (game.replaceById(id, rank)) {
+            changed()
+            showVoice("📷 genauer gelesen: ${cardLabel(rank)}", 2500)
+        }
+    }
+
+    override fun onCameraProblem(msg: String) = toast(msg)
+
+    // ------------------------------------------------------------------ Karte ändern
+
+    private fun cardLabel(r: Rank) = if (r == Rank.ACE) "A" else r.points.toString()
+
+    /** Eine Karte antippen → richtigen Wert wählen (fertig) oder löschen. Nichts springt weiter. */
+    private fun showCardFix(t: Target, index: Int) {
+        val cards = game.cardsOf(t)
+        val cur = cards.getOrNull(index) ?: return
+        val sheet = BottomSheetDialog(this)
+        val v = layoutInflater.inflate(R.layout.card_fix, null)
+        v.findViewById<TextView>(R.id.fixTitle).text = "${place(t)} · ${index + 1}. Karte: ${cardLabel(cur)}"
+        fun pick(r: Rank) {
+            game.replaceCard(t, index, r)
+            changed()
+            sheet.dismiss()
+        }
+        val keys = mapOf(
+            R.id.f2 to Rank.TWO, R.id.f3 to Rank.THREE, R.id.f4 to Rank.FOUR, R.id.f5 to Rank.FIVE,
+            R.id.f6 to Rank.SIX, R.id.f7 to Rank.SEVEN, R.id.f8 to Rank.EIGHT, R.id.f9 to Rank.NINE,
+            R.id.f10 to Rank.TEN, R.id.fA to Rank.ACE,
+        )
+        for ((id, r) in keys) {
+            v.findViewById<MaterialButton>(id).apply {
+                // aktueller Wert hervorgehoben
+                if (r == cur.valueClass) {
+                    strokeColor = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.accent))
+                    strokeWidth = dp(3)
+                }
+                setOnClickListener { pick(r) }
+            }
+        }
+        v.findViewById<MaterialButton>(R.id.btnFixDelete).setOnClickListener {
+            game.removeCard(t, index)
+            changed()
+            sheet.dismiss()
+        }
+        v.findViewById<MaterialButton>(R.id.btnFixCancel).setOnClickListener { sheet.dismiss() }
+        fixSink = { pick(it) }
+        sheet.setOnDismissListener { fixSink = null }
+        sheet.setContentView(v)
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        sheet.show()
+    }
+
+    // ------------------------------------------------------------------ Anzeige
 
     private fun noticeLine(): String = lastNotice?.let { "\n$it" } ?: ""
 
@@ -381,7 +444,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
     }
 
     private fun showVoiceIdle() {
-        if (!voice.running) {
+        if (!voiceOn()) {
             voiceText.visibility = View.GONE
             return
         }
@@ -407,7 +470,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
-    /** Nach jeder Eingabe: Zählstand, Knöpfe und Tisch auffrischen. */
+    /** Nach jeder Eingabe: Zählstand, Shoe, Knöpfe und Tisch auffrischen. */
     private fun changed(save: Boolean = true) {
         val c = game.counter
         val rc = c.runningCount
@@ -422,6 +485,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         edgeText.setTextColor(colorFor(c.edgePercent))
         runningText.contentDescription = "Score ${Fmt.spokenInt(rc)}"
         trueText.contentDescription = "Realer Score ${Fmt.spoken1(tc)}"
+        shoeBar.set(c.cardsSeen, c.decks * 52, game.cutCards)
 
         btnSplit.isEnabled = game.canSplit
         btnNext.isEnabled = !game.target.isDealer
@@ -439,7 +503,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
     /**
      * Tipps werden bei jeder Karte mit dem neuen realen Score neu berechnet. Kippt dadurch ein Tipp
      * bei einer Hand, deren Karten gleich geblieben sind (ein anderer Spieler hat gezogen), blinkt
-     * ihr Schild kurz und oben steht, was sich geändert hat.
+     * ihr Schild kurz und unten am Tisch steht, was sich geändert hat.
      */
     private fun noticeTipChanges() {
         val ch = tipWatch.update(game)
@@ -486,12 +550,13 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         },
     )
 
-    private fun confirmNewShoe() {
+    private fun confirmNewShoe(cut: Boolean) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("Neuer Shoe?")
-            .setMessage("Zählstand auf 0 (neu gemischt), Tisch leer.")
-            .setPositiveButton("Ja") { _, _ ->
+            .setTitle("Neu mischen?")
+            .setMessage(if (cut) "Die Schneidkarte war da. Neu gemischt fängt der Score wieder bei 0 an." else "Score auf 0 (neu gemischt), Tisch leer.")
+            .setPositiveButton("Neu mischen") { _, _ ->
                 game.newShoe()
+                camEntries.clear()
                 changed()
             }
             .setNegativeButton("Abbrechen", null)
@@ -499,7 +564,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
     }
 
     private fun showSettings() {
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val sheet = BottomSheetDialog(this)
         val v = layoutInflater.inflate(R.layout.settings_sheet, null)
         fun group(id: Int) = v.findViewById<MaterialButtonToggleGroup>(id)
 
@@ -509,6 +574,15 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         decks.addOnButtonCheckedListener { _, id, checked ->
             if (!checked) return@addOnButtonCheckedListener
             game.counter.decks = deckIds.entries.first { it.value == id }.key
+            changed()
+        }
+
+        val cutIds = mapOf(0.5 to R.id.cut50, 2.0 / 3.0 to R.id.cut67, 0.75 to R.id.cut75, 5.0 / 6.0 to R.id.cut83)
+        val cuts = group(R.id.cutGroup)
+        cuts.check(cutIds.entries.minByOrNull { abs(it.key - game.cutFraction) }!!.value)
+        cuts.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            game.cutFraction = cutIds.entries.first { it.value == id }.key
             changed()
         }
 
@@ -547,13 +621,13 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
 
         v.findViewById<MaterialButton>(R.id.btnCloseSettings).setOnClickListener { sheet.dismiss() }
         sheet.setContentView(v)
-        sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         sheet.show()
     }
 
     /** Einsatz-Tabelle: realer Score → Einsatz, die jetzige Zeile ist markiert. */
     private fun showBetTable() {
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val sheet = BottomSheetDialog(this)
         val v = layoutInflater.inflate(R.layout.bet_sheet, null)
         val rows = v.findViewById<LinearLayout>(R.id.betRows)
         val c = game.counter
@@ -599,7 +673,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         }
         v.findViewById<MaterialButton>(R.id.btnCloseBet).setOnClickListener { sheet.dismiss() }
         sheet.setContentView(v)
-        sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         sheet.show()
     }
 
@@ -612,6 +686,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
             .putBoolean(KEY_TIPS_ONLY, tipsOnly)
             .putBoolean(KEY_TIPS_EN, english)
             .putInt(KEY_UNIT, unitFr)
+            .putBoolean(KEY_CAMERA, cameraWanted)
             .apply()
     }
 
@@ -619,6 +694,7 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         tipsOnly = prefs.getBoolean(KEY_TIPS_ONLY, true)
         english = prefs.getBoolean(KEY_TIPS_EN, false)
         unitFr = prefs.getInt(KEY_UNIT, 0)
+        cameraWanted = prefs.getBoolean(KEY_CAMERA, false)
         game.counter.restore(prefs.getString(KEY_COUNT, null))
         val saved = prefs.getString(KEY_GAME, null)
         if (saved != null) game.restore(saved) else game.seats = prefs.getInt("seats3", 3)
@@ -630,5 +706,9 @@ class MainActivity : AppCompatActivity(), VoiceInput.Listener {
         const val KEY_TIPS_ONLY = "tips_only"
         const val KEY_TIPS_EN = "tips_en"
         private const val KEY_UNIT = "unit_fr"
+        private const val KEY_CAMERA = "camera_on"
+
+        /** So lange Pause nach einem Wort, dann zählt auch die letzte gesagte Karte. */
+        private const val FLUSH_MS = 450L
     }
 }

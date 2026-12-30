@@ -29,6 +29,9 @@ class VoiceInput(private val ctx: Context, private val listener: Listener) : Rec
         /** Erkannter Satz, beste Vermutung zuerst. */
         fun onHeard(alternatives: List<String>)
 
+        /** Zwischenergebnis, während noch gesprochen wird (für sofortiges Zählen). */
+        fun onPartial(text: String)
+
         fun onListening(on: Boolean)
 
         /** Problem; bei [fatal] ist das Zuhören beendet. */
@@ -173,6 +176,7 @@ class VoiceInput(private val ctx: Context, private val listener: Listener) : Rec
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             if (w.lang != null) putExtra(RecognizerIntent.EXTRA_LANGUAGE, w.lang)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, w.preferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
         }
@@ -261,7 +265,10 @@ class VoiceInput(private val ctx: Context, private val listener: Listener) : Rec
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
     override fun onEndOfSpeech() = Unit
-    override fun onPartialResults(partialResults: Bundle?) = Unit
+    override fun onPartialResults(partialResults: Bundle?) {
+        val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+        if (!t.isNullOrBlank()) listener.onPartial(t)
+    }
     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
     companion object {

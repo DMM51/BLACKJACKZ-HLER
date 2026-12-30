@@ -21,7 +21,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Tests (Spiel, Zählen, Strategie)
+      - name: KI-Modell laden (Spielkarten-Erkennung)
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 -o app/src/main/assets/cards.onnx https://huggingface.co/sroot/lgd-cards-gen4/resolve/main/model.onnx
+          curl -fL --retry 3 -o app/src/main/assets/cards_classes.json https://huggingface.co/sroot/lgd-cards-gen4/resolve/main/model.classes.json
+          ls -la app/src/main/assets
+
+      - name: Tests (Kartenerkennung, Spiel, Zählen, Strategie)
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest --no-daemon

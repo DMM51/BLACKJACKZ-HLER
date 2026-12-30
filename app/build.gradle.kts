@@ -11,8 +11,13 @@ android {
         applicationId = "ch.suarez.bjzaehler"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "4.7"
+        versionCode = 25
+        versionName = "5.0"
+
+        // KI-Lesehilfe (onnxruntime) nur für 64-Bit-Handys mitliefern: hält die APK kleiner
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     // Fester Debug-Schlüssel, damit neue Versionen über die alte installiert werden können
@@ -46,6 +51,16 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+
+    // Kamera (zuschaltbar)
+    val camerax = "1.4.2"
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
+
+    // KI-Lesehilfe für die Kartenecken (Modell wird beim Build geladen)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     testImplementation("junit:junit:4.13.2")
 }

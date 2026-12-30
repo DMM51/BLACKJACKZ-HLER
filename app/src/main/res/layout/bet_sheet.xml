@@ -43,7 +43,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:lineSpacingExtra="2dp"
-            android:text="Bei neu gemischtem Shoe hat das Casino etwa 0,5 % Vorteil. Jeder Punkt realer Score bringt dir etwa +0,5 %. Ab +1 ist es ausgeglichen, ab +3 setzt du mehr: realer Score minus 1 Einheiten."
+            android:text="Bei neu gemischtem Shoe hat das Casino etwa 0,5 % Vorteil. Jeder Punkt realer Score bringt dir etwa +0,5 %. Ab +1 ist es ausgeglichen, ab +3 setzt du mehr: realer Score minus 1 Einheiten.\n\nRegeln der Tipps: Blackjack zahlt 3 zu 2, Dealer steht auf 17, Verdoppeln nach Split erlaubt."
             android:textColor="@color/muted"
             android:textSize="14sp" />
 

@@ -60,6 +60,30 @@
 
         <TextView
             style="@style/SettingTitle"
+            android:text="Schneidkarte (so viel vom Shoe wird ausgeteilt)" />
+
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/cutGroup"
+            style="@style/SettingGroup"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+
+            <com.google.android.material.button.MaterialButton android:id="@+id/cut50" style="@style/SettingChoice" android:text="½" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/cut67" style="@style/SettingChoice" android:text="⅔" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/cut75" style="@style/SettingChoice" android:text="¾" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/cut83" style="@style/SettingChoice" android:text="⅚" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Europäische Casinos meist ½ bis ⅔, USA ⅔ bis ¾. Mit Mischmaschine am Tisch (ohne Schneidkarte) bringt Zählen nichts."
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+
+        <TextView
+            style="@style/SettingTitle"
             android:text="Grundeinsatz (1 Einheit)" />
 
         <com.google.android.material.button.MaterialButtonToggleGroup
@@ -105,7 +129,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Platz lange drücken = frei / besetzt"
+            android:text="Karte antippen = ändern · Platz antippen = spielt / frei · Platz lange drücken = nächste Karte dorthin"
             android:textColor="@color/muted"
             android:textSize="14sp" />
 

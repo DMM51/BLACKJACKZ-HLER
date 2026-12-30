@@ -64,6 +64,23 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
 
     val counter = CardCounter(decks)
 
+    /**
+     * Schneidkarte: Anteil des Shoes, der ausgeteilt wird, bevor neu gemischt wird
+     * (z. B. 0,75 = ¾ des Shoes; im Casino typisch ½ bis ¾).
+     */
+    var cutFraction: Double = DEFAULT_CUT
+        set(value) {
+            field = value.coerceIn(0.3, 0.95)
+        }
+
+    /** Karten bis zur Schneidkarte (gezählt ab neu gemischt). */
+    val cutCards: Int get() = kotlin.math.round(counter.decks * 52 * cutFraction).toInt()
+
+    val cardsToCut: Int get() = (cutCards - counter.cardsSeen).coerceAtLeast(0)
+
+    /** Die Schneidkarte ist gekommen: diese Runde zu Ende spielen, dann neu mischen. */
+    val cutReached: Boolean get() = counter.cardsSeen >= cutCards
+
     private val active = BooleanArray(MAX_SEATS) { true }
     private val table: Array<MutableList<PlayHand>> = Array(MAX_SEATS) { mutableListOf(PlayHand()) }
     val dealer = ArrayList<Rank>()
@@ -202,7 +219,8 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
     // ------------------------------------------------------------------ Bedienung
 
     /** Karte auf das ausgewählte Ziel legen; sie zählt sofort. */
-    fun add(rank: Rank) {
+    /** @return der Eintrag im Zählstand (für spätere Korrekturen, z. B. von der Kamera) */
+    fun add(rank: Rank): Long {
         val before = fixTarget()
         val dealing = nextDealTarget() != null
         val hadOne = !before.isDealer && table[before.seat][before.hand].cards.size == 1
@@ -210,6 +228,20 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
         put(before, rank, e.id)
         history += Step.Card(before, e.id, before)
         target = afterAdd(before, dealing, hadOne)
+        return e.id
+    }
+
+    /** Karte mit diesem Zählstand-Eintrag finden und ihren Wert ändern (z. B. Kamera hat besser gelesen). */
+    fun replaceById(entryId: Long, rank: Rank): Boolean {
+        val di = dealerIds.indexOf(entryId)
+        if (di >= 0) return replaceCard(Target.Dealer, di, rank)
+        for (s in 0 until MAX_SEATS) {
+            for ((hi, h) in table[s].withIndex()) {
+                val i = h.ids.indexOf(entryId)
+                if (i >= 0) return replaceCard(Target(s, hi), i, rank)
+            }
+        }
+        return false
     }
 
     private fun put(t: Target, rank: Rank, id: Long) {
@@ -475,6 +507,7 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
             },
         ).append('|')
         append(target.seat).append(',').append(target.hand)
+        append('|').append(cutFraction)
     }
 
     fun restore(data: String?) {
@@ -508,6 +541,7 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
             }.toMutableList()
             table[s] = if (hs.isEmpty()) mutableListOf(PlayHand()) else hs
         }
+        f.getOrNull(6)?.toDoubleOrNull()?.let { cutFraction = it }
         val t = f[5].split(',')
         target = Target(t.getOrNull(0)?.toIntOrNull() ?: 0, t.getOrNull(1)?.toIntOrNull() ?: 0)
         fixTarget()
@@ -517,5 +551,8 @@ class PlayGame(seats: Int = 3, decks: Int = 6) {
     companion object {
         const val MAX_SEATS = 7
         const val MAX_HANDS = 4
+
+        /** Grundeinstellung Schneidkarte: ⅔ des Shoes (europäische Casinos meist ½ bis ⅔). */
+        const val DEFAULT_CUT = 2.0 / 3.0
     }
 }
